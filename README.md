@@ -2,6 +2,8 @@
 
 Internal back-office web app for **MIDZONE ONLINE STORE (201403274639 (002376560-U))**, trading as **Midzone Lifestyle**.
 
+**Live (login required):** https://midzone-backoffice.pages.dev · hosted on Cloudflare Pages, protected by Cloudflare Access (only midzoneonlinestore@gmail.com, one-time email code).
+
 It runs the company's A-to-Z sales flow from the Company Kit:
 
 | Page | What it does |
@@ -26,7 +28,7 @@ Your clients, quotations, invoices and receipts are saved **in the browser you u
 - To work on another computer, open the site there and **Import backup**.
 - Clearing browser data or using incognito will lose unsaved data. The sidebar warns you if you have not backed up for 7 days.
 
-## Deploy on Cloudflare Pages (private repo is fine)
+## Deploy on Cloudflare Pages (already set up)
 
 1. Cloudflare dashboard → **Workers & Pages → Create → Pages → Connect to Git** → choose `samyap/midzone-backoffice`.
 2. Framework preset: **None**. Build command: *(empty)*. Output directory: `/`.
