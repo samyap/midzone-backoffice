@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="theme-color" content="#0b0f1a">
+<title>Midzone Back Office</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Poppins:wght@600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div class="app">
+  <aside class="side no-print">
+    <div class="logo"><span>MIDZONE</span> <b>LIFESTYLE</b><small>Back Office</small></div>
+    <nav id="nav">
+      <a href="#/dashboard" data-r="dashboard">📊 Dashboard</a>
+      <a href="#/clients" data-r="clients">👥 Clients</a>
+      <a href="#/quotes" data-r="quotes">📝 Quotations</a>
+      <a href="#/invoices" data-r="invoices">🧾 Invoices</a>
+      <a href="#/receipts" data-r="receipts">✅ Receipts</a>
+      <a href="#/log" data-r="log">📒 Sales Log</a>
+      <a href="#/services" data-r="services">🏷️ Price List</a>
+      <a href="#/playbook" data-r="playbook">📘 Playbook</a>
+      <a href="#/settings" data-r="settings">⚙️ Settings & Backup</a>
+    </nav>
+    <div class="side-foot" id="backupHint"></div>
+  </aside>
+  <main id="main"></main>
+</div>
+<div id="modal" class="modal hidden"><div class="modal-box" id="modalBox"></div></div>
+<div id="toast" class="toast hidden"></div>
+<script src="data.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

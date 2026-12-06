@@ -1,0 +1,491 @@
+/* Midzone Back Office — single-page app, no build step.
+   Data is saved in this browser (localStorage). Export a JSON backup from Settings regularly. */
+(() => {
+'use strict';
+const KEY = 'mzbo:v1';
+const $ = s => document.querySelector(s);
+const $$ = s => [...document.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const r2 = n => Math.round((Number(n) || 0) * 100) / 100;
+const rm = n => (Number(n) || 0).toLocaleString('en-MY', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const today = () => { const d = new Date(); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const addDays = (iso, n) => { const d = new Date(iso + 'T00:00:00'); d.setDate(d.getDate() + Number(n)); return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
+const fmtD = iso => iso ? new Date(iso + 'T00:00:00').toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric' }) : '';
+const daysBetween = (a, b) => Math.round((new Date(b + 'T00:00:00') - new Date(a + 'T00:00:00')) / 86400000);
+
+// ---------------- Store ----------------
+let db;
+function load() {
+  try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
+  if (!db) db = clone(window.MZ_DEFAULTS);
+  db.settings = { ...window.MZ_DEFAULTS.settings, ...(db.settings || {}) };
+  ['clients', 'quotes', 'invoices', 'receipts', 'services'].forEach(k => db[k] = db[k] || []);
+}
+function save() {
+  try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert('Could not save in this browser: ' + e.message); }
+  backupHint();
+}
+const S = () => db.settings;
+
+function nextNo(prefix, list, field = 'no') {
+  const y = new Date().getFullYear();
+  const re = new RegExp('^' + prefix + '-' + y + '-(\\d+)$');
+  const max = list.reduce((m, x) => { const g = re.exec(x[field] || ''); return g ? Math.max(m, +g[1]) : m; }, 0);
+  return `${prefix}-${y}-${String(max + 1).padStart(3, '0')}`;
+}
+const client = id => db.clients.find(c => c.id === id) || { name: '(unknown client)' };
+const service = code => db.services.find(s => s.code === code);
+
+// ---------------- Money logic ----------------
+const lineAmt = l => r2((+l.qty || 0) * (+l.price || 0) * (1 - (+l.disc || 0) / 100));
+const subtotal = d => r2((d.items || []).reduce((a, l) => a + lineAmt(l), 0));
+const total = d => r2(subtotal(d) - (+d.discount || 0));
+const depositFor = t => t <= +S().fullPayLimit ? t : r2(t * (+S().depositPct) / 100);
+const paidFor = inv => r2(db.receipts.filter(r => r.invoiceNo === inv.no && !r.void).reduce((a, r) => a + (+r.amount || 0), 0));
+const balanceOf = inv => r2(total(inv) - paidFor(inv));
+function invStatus(inv) {
+  if (inv.void) return ['VOID', ''];
+  const bal = balanceOf(inv), paid = paidFor(inv);
+  if (bal <= 0.004) return ['Paid', 'green'];
+  if (inv.due && inv.due < today()) return [`Overdue ${daysBetween(inv.due, today())}d`, 'red'];
+  if (paid > 0) return ['Part paid', 'amber'];
+  return ['Unpaid', 'blue'];
+}
+function quoteStatus(q) {
+  if (q.void) return ['VOID', ''];
+  if ((q.status === 'Draft' || q.status === 'Sent') && addDays(q.date, S().quoteValidDays) < today()) return ['Expired', 'amber'];
+  return [q.status, { Won: 'green', Lost: 'red', Sent: 'blue' }[q.status] || ''];
+}
+const pill = ([t, c]) => `<span class="pill ${c}">${esc(t)}</span>`;
+
+// Amount in words (Malaysian Ringgit)
+function words(n) {
+  const a = ['', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten', 'Eleven', 'Twelve', 'Thirteen', 'Fourteen', 'Fifteen', 'Sixteen', 'Seventeen', 'Eighteen', 'Nineteen'];
+  const b = ['', '', 'Twenty', 'Thirty', 'Forty', 'Fifty', 'Sixty', 'Seventy', 'Eighty', 'Ninety'];
+  const h = x => { let s = ''; if (x >= 100) { s += a[Math.floor(x / 100)] + ' Hundred'; x %= 100; if (x) s += ' and '; } if (x >= 20) { s += b[Math.floor(x / 10)]; if (x % 10) s += '-' + a[x % 10]; } else if (x) s += a[x]; return s; };
+  const w = x => { if (!x) return 'Zero'; const parts = []; [[1e9, 'Billion'], [1e6, 'Million'], [1e3, 'Thousand']].forEach(([v, l]) => { if (x >= v) { parts.push(h(Math.floor(x / v)) + ' ' + l); x %= v; } }); if (x) parts.push(h(x)); return parts.join(' '); };
+  const rmPart = Math.floor(n + 1e-9), sen = Math.round((n - rmPart) * 100);
+  return `Ringgit Malaysia ${w(rmPart)}${sen ? ' and Sen ' + w(sen) : ''} Only`;
+}
+
+// ---------------- UI helpers ----------------
+function toast(m) { const t = $('#toast'); t.textContent = m; t.classList.remove('hidden'); clearTimeout(t._t); t._t = setTimeout(() => t.classList.add('hidden'), 2200); }
+function modal(html) { $('#modalBox').onclick = null; $('#modalBox').innerHTML = html; $('#modal').classList.remove('hidden'); }
+function closeModal() { $('#modal').classList.add('hidden'); }
+$('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+const opts = (list, sel) => list.map(o => { const [v, t] = Array.isArray(o) ? o : [o, o]; return `<option value="${esc(v)}" ${v === sel ? 'selected' : ''}>${esc(t)}</option>`; }).join('');
+const field = (label, name, val = '', type = 'text', extra = '') => `<div class="${extra.includes('full') ? 'full' : ''}"><label>${label}</label>${type === 'textarea' ? `<textarea name="${name}">${esc(val)}</textarea>` : `<input type="${type}" name="${name}" value="${esc(val)}" ${type === 'number' ? 'step="any"' : ''}>`}</div>`;
+const sel = (label, name, list, val) => `<div><label>${label}</label><select name="${name}">${opts(list, val)}</select></div>`;
+const formData = f => Object.fromEntries(new FormData(f).entries());
+const waLink = (phone, text) => { let p = String(phone || '').replace(/\D/g, ''); if (p.startsWith('0')) p = '6' + p; return `https://wa.me/${p}?text=${encodeURIComponent(text)}`; };
+function fill(t, v) { return t.replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m); }
+function backupHint() {
+  const last = localStorage.getItem('mzbo:lastBackup');
+  const el = $('#backupHint'); if (!el) return;
+  const age = last ? daysBetween(last.slice(0, 10), today()) : null;
+  el.innerHTML = last ? `Last backup: ${fmtD(last.slice(0, 10))}${age > 7 ? ' <b style="color:#fbbf24">· back up now</b>' : ''}` : '<b style="color:#fbbf24">No backup yet</b><br>Settings → Export';
+}
+function download(name, text, type = 'application/json') {
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([text], { type })); a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+
+// ---------------- Router ----------------
+const routes = {};
+function go(h) { location.hash = h; }
+function render() {
+  const [, r, a, b] = (location.hash || '#/dashboard').split('/').map(decodeURIComponent);
+  $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.r === r || (r === 'print' && x.dataset.r === a + 's')));
+  (routes[r] || routes.dashboard)(a, b);
+  window.scrollTo(0, 0);
+}
+window.addEventListener('hashchange', render);
+
+// ---------------- Dashboard ----------------
+routes.dashboard = () => {
+  const t = today(), ym = t.slice(0, 7), y = t.slice(0, 4);
+  const live = db.invoices.filter(i => !i.void);
+  const outstanding = r2(live.reduce((a, i) => a + Math.max(0, balanceOf(i)), 0));
+  const overdue = live.filter(i => balanceOf(i) > 0 && i.due && i.due < t);
+  const rcpts = db.receipts.filter(r => !r.void);
+  const colM = r2(rcpts.filter(r => r.date.startsWith(ym)).reduce((a, r) => a + +r.amount, 0));
+  const colY = r2(rcpts.filter(r => r.date.startsWith(y)).reduce((a, r) => a + +r.amount, 0));
+  const openQ = db.quotes.filter(q => !q.void && ['Draft', 'Sent'].includes(quoteStatus(q)[0]));
+  const won = db.quotes.filter(q => q.status === 'Won').length, lost = db.quotes.filter(q => q.status === 'Lost').length;
+  const follow = openQ.filter(q => q.status === 'Sent').map(q => ({ q, age: daysBetween(q.sentDate || q.date, t) })).filter(x => [2, 5, 10].some(d => x.age >= d)).sort((a, b) => b.age - a.age);
+  const monthly = db.clients.filter(c => c.status === 'Monthly client').length;
+  // lead sources
+  const src = {};
+  db.clients.forEach(c => { const k = c.source || 'Unknown'; src[k] = src[k] || { leads: 0, won: 0, rev: 0 }; src[k].leads++; });
+  rcpts.forEach(r => { const c = client(r.clientId); const k = c.source || 'Unknown'; if (src[k]) src[k].rev += +r.amount; });
+  db.clients.forEach(c => { if (['Active client', 'Monthly client', 'Completed'].includes(c.status)) src[c.source || 'Unknown'].won++; });
+  $('#main').innerHTML = `
+  <div class="bar"><h1>Good ${new Date().getHours() < 12 ? 'morning' : new Date().getHours() < 18 ? 'afternoon' : 'evening'}, ${esc(S().preparedBy.split(' ')[0])} 👋</h1>
+    <a class="btn" href="#/clients/new">+ Client</a><a class="btn p" href="#/quotes/new">+ Quotation</a></div>
+  ${!S().bankName || !S().accountNo ? `<div class="notice">Add your bank name and account number in <a href="#/settings">Settings</a> before sending invoices.</div>` : ''}
+  <div class="kpis">
+    <div class="kpi good"><small>Collected this month</small><b>RM ${rm(colM)}</b></div>
+    <div class="kpi"><small>Collected ${y}</small><b>RM ${rm(colY)}</b></div>
+    <div class="kpi ${outstanding ? 'warn' : ''}"><small>Outstanding</small><b>RM ${rm(outstanding)}</b></div>
+    <div class="kpi ${overdue.length ? 'warn' : ''}"><small>Overdue invoices</small><b>${overdue.length}</b></div>
+    <div class="kpi"><small>Open quotes (${openQ.length})</small><b>RM ${rm(openQ.reduce((a, q) => a + total(q), 0))}</b></div>
+    <div class="kpi"><small>Win rate · Monthly clients</small><b>${won + lost ? Math.round(won / (won + lost) * 100) + '%' : '–'} · ${monthly}</b></div>
+  </div>
+  <div class="grid2">
+    <div class="card"><h2>⚠️ Chase payment</h2>${overdue.length ? `<table class="t"><tr><th>Invoice</th><th>Client</th><th class="r">Balance</th><th>Due</th><th></th></tr>${overdue.map(i => `<tr><td><a href="#/print/invoice/${esc(i.no)}">${esc(i.no)}</a></td><td>${esc(client(i.clientId).name)}</td><td class="r">${rm(balanceOf(i))}</td><td>${pill(invStatus(i))}</td><td><a class="btn s" target="_blank" href="${waLink(client(i.clientId).phone, scriptFor(6, { inv: i }))}">WhatsApp</a></td></tr>`).join('')}</table>` : '<p class="muted">Nothing overdue. 🎉</p>'}</div>
+    <div class="card"><h2>📞 Follow up quotes</h2>${follow.length ? `<table class="t"><tr><th>Quote</th><th>Client</th><th class="r">Total</th><th>Sent</th><th></th></tr>${follow.map(({ q, age }) => `<tr><td><a href="#/quotes/edit/${esc(q.no)}">${esc(q.no)}</a></td><td>${esc(client(q.clientId).name)}</td><td class="r">${rm(total(q))}</td><td>${age} days ago</td><td><a class="btn s" target="_blank" href="${waLink(client(q.clientId).phone, scriptFor(age >= 10 ? 4 : age >= 5 ? 3 : 2, { q }))}">Day ${age >= 10 ? 10 : age >= 5 ? 5 : 2}</a></td></tr>`).join('')}</table>` : '<p class="muted">No quotes waiting for follow-up. Mark quotes as "Sent" to track them here.</p>'}</div>
+  </div>
+  <div class="card"><h2>📈 Which marketing works (lead source)</h2>${Object.keys(src).length ? `<div class="tw"><table class="t"><tr><th>Source</th><th class="r">Leads</th><th class="r">Became clients</th><th class="r">Conversion</th><th class="r">Revenue collected (RM)</th></tr>${Object.entries(src).sort((a, b) => b[1].rev - a[1].rev).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.leads}</td><td class="r">${v.won}</td><td class="r">${Math.round(v.won / v.leads * 100)}%</td><td class="r">${rm(v.rev)}</td></tr>`).join('')}</table></div>` : '<p class="muted">Add clients with their lead source to see this.</p>'}</div>`;
+};
+
+function scriptFor(idx, { q, inv, c } = {}) {
+  const s = S(), doc = q || inv; const cl = c || (doc ? client(doc.clientId) : {});
+  return fill(window.MZ_PLAYBOOK.scripts[idx][1], {
+    name: (cl.contact || cl.name || '').split(' ')[0] || 'there', quote: q?.no, project: q?.project || 'your project', total: q ? rm(total(q)) : '', deposit: q ? rm(depositFor(total(q))) : '',
+    invoice: inv?.no, amount: inv ? rm(balanceOf(inv)) : '', due: inv ? fmtD(inv.due) : '', bank: s.bankName || '[bank]', accname: s.accountName, accno: s.accountNo || '[account no.]',
+  });
+}
+
+// ---------------- Clients ----------------
+routes.clients = (a, b) => {
+  if (a === 'new' || a === 'edit') return clientForm(a === 'edit' ? db.clients.find(c => c.id === b) : null);
+  if (a === 'view') return clientView(b);
+  $('#main').innerHTML = `<div class="bar"><h1>Clients</h1><input class="search" id="q" placeholder="Search…"><select id="fs" style="max-width:170px"><option value="">All statuses</option>${opts(MZ_LISTS.clientStatus)}</select><a class="btn p" href="#/clients/new">+ New client</a></div><div class="tw"><table class="t" id="tbl"></table></div>`;
+  const draw = () => {
+    const q = $('#q').value.toLowerCase(), fs = $('#fs').value;
+    const rows = db.clients.filter(c => (!fs || c.status === fs) && JSON.stringify(c).toLowerCase().includes(q)).sort((x, y) => (y.id > x.id ? 1 : -1));
+    $('#tbl').innerHTML = `<tr><th>ID</th><th>Business</th><th>Contact</th><th>WhatsApp</th><th>Source</th><th>Status</th><th class="r">Paid to date (RM)</th></tr>` +
+      (rows.map(c => `<tr><td><a href="#/clients/view/${esc(c.id)}">${esc(c.id)}</a></td><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.industry)}</div></td><td>${esc(c.contact)}</td><td>${c.phone ? `<a target="_blank" href="${waLink(c.phone, '')}">${esc(c.phone)}</a>` : ''}</td><td>${esc(c.source)}</td><td>${pill([c.status, { 'Active client': 'green', 'Monthly client': 'green', 'Lost / later': 'red', Quoted: 'blue' }[c.status] || ''])}</td><td class="r">${rm(db.receipts.filter(r => r.clientId === c.id && !r.void).reduce((s, r) => s + +r.amount, 0))}</td></tr>`).join('') || `<tr><td colspan="7" class="muted">No clients yet. Add your first lead.</td></tr>`);
+  };
+  $('#q').oninput = draw; $('#fs').onchange = draw; draw();
+};
+function clientForm(c) {
+  const isNew = !c; c = c || { id: nextNo('C', db.clients, 'id'), status: 'New lead', created: today(), source: '' };
+  $('#main').innerHTML = `<div class="bar"><h1>${isNew ? 'New client' : 'Edit ' + esc(c.id)}</h1></div>
+  <form class="card" id="f"><div class="form">
+    ${field('Client ID', 'id', c.id)}${field('Business name *', 'name', c.name)}${field('SSM no.', 'ssm', c.ssm)}
+    ${field('Contact person', 'contact', c.contact)}${field('WhatsApp', 'phone', c.phone, 'tel')}${field('Email', 'email', c.email, 'email')}
+    ${field('Address', 'address', c.address, 'text', 'full')}
+    ${field('Industry', 'industry', c.industry)}${sel('Lead source', 'source', ['', ...MZ_LISTS.sources], c.source)}${sel('Status', 'status', MZ_LISTS.clientStatus, c.status)}
+    ${field('First contact', 'created', c.created, 'date')}${field('Referred by', 'referredBy', c.referredBy)}${field('Website / shop links', 'links', c.links)}
+    ${field('Notes', 'notes', c.notes, 'textarea', 'full')}
+  </div><p><button class="btn p">Save client</button> <a class="btn" href="#/clients">Cancel</a> ${!isNew ? '<button type="button" class="btn d" id="del">Delete</button>' : ''}</p></form>`;
+  $('#f').onsubmit = e => {
+    e.preventDefault(); const d = formData(e.target);
+    if (!d.name.trim()) return alert('Business name is required.');
+    if (isNew && db.clients.some(x => x.id === d.id)) return alert('That client ID already exists.');
+    if (isNew) db.clients.push(d); else Object.assign(c, d);
+    save(); toast('Client saved'); go('#/clients/view/' + d.id);
+  };
+  if (!isNew) $('#del').onclick = () => {
+    if (db.quotes.some(q => q.clientId === c.id) || db.invoices.some(i => i.clientId === c.id)) return alert('This client has quotations or invoices, so it cannot be deleted. Set the status to "Lost / later" instead.');
+    if (confirm('Delete ' + c.name + '?')) { db.clients = db.clients.filter(x => x !== c); save(); go('#/clients'); }
+  };
+}
+function clientView(id) {
+  const c = db.clients.find(x => x.id === id); if (!c) return go('#/clients');
+  const qs = db.quotes.filter(q => q.clientId === id), is = db.invoices.filter(i => i.clientId === id), rs = db.receipts.filter(r => r.clientId === id);
+  $('#main').innerHTML = `<div class="bar"><h1>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></h1>
+    <a class="btn" href="#/clients/edit/${esc(id)}">Edit</a><a class="btn p" href="#/quotes/new/${esc(id)}">+ Quotation</a></div>
+  <div class="grid2"><div class="card"><h2>Details</h2><table class="t">
+    ${[['Contact', c.contact], ['WhatsApp', c.phone], ['Email', c.email], ['Address', c.address], ['SSM', c.ssm], ['Industry', c.industry], ['Source', c.source], ['Status', c.status], ['First contact', fmtD(c.created)], ['Referred by', c.referredBy], ['Links', c.links]].filter(x => x[1]).map(([k, v]) => `<tr><td class="muted" style="width:130px">${k}</td><td>${esc(v)}</td></tr>`).join('')}
+  </table>${c.notes ? `<p class="copy">${esc(c.notes)}</p>` : ''}</div>
+  <div class="card"><h2>WhatsApp scripts</h2>${[0, 7].map(i => `<p><a class="btn s" target="_blank" href="${waLink(c.phone, scriptFor(i, { c }))}">${esc(MZ_PLAYBOOK.scripts[i][0])}</a></p>`).join('')}
+    <p class="small muted">Opens WhatsApp with the message ready. You check and press send.</p></div></div>
+  <div class="card"><h2>Quotations</h2>${docTable(qs, 'q')}</div>
+  <div class="card"><h2>Invoices</h2>${docTable(is, 'i')}</div>
+  <div class="card"><h2>Receipts</h2>${rcptTable(rs)}</div>`;
+}
+function docTable(list, kind) {
+  if (!list.length) return '<p class="muted">None yet.</p>';
+  return `<div class="tw"><table class="t"><tr><th>No.</th><th>Date</th><th>Project</th><th class="r">Total (RM)</th>${kind === 'i' ? '<th class="r">Balance</th>' : ''}<th>Status</th></tr>${list.slice().reverse().map(d => `<tr><td><a href="#/${kind === 'q' ? 'quotes/edit' : 'invoices/edit'}/${esc(d.no)}">${esc(d.no)}</a></td><td>${fmtD(d.date)}</td><td>${esc(d.project)}</td><td class="r">${rm(total(d))}</td>${kind === 'i' ? `<td class="r">${rm(balanceOf(d))}</td>` : ''}<td>${pill(kind === 'q' ? quoteStatus(d) : invStatus(d))}</td></tr>`).join('')}</table></div>`;
+}
+function rcptTable(list) {
+  if (!list.length) return '<p class="muted">None yet.</p>';
+  return `<div class="tw"><table class="t"><tr><th>Receipt</th><th>Date</th><th>Client</th><th>For invoice</th><th>Method</th><th class="r">Amount (RM)</th><th></th></tr>${list.slice().reverse().map(r => `<tr ${r.void ? 'style="opacity:.5"' : ''}><td><a href="#/print/receipt/${esc(r.no)}">${esc(r.no)}</a>${r.void ? ' (VOID)' : ''}</td><td>${fmtD(r.date)}</td><td>${esc(client(r.clientId).name)}</td><td>${esc(r.invoiceNo)}</td><td>${esc(r.method)}</td><td class="r">${rm(r.amount)}</td><td>${r.void ? '' : `<button class="btn s d" data-void="${esc(r.no)}">Void</button>`}</td></tr>`).join('')}</table></div>`;
+}
+document.addEventListener('click', e => {
+  const v = e.target.closest('[data-void]'); if (!v) return;
+  const r = db.receipts.find(x => x.no === v.dataset.void);
+  if (r && confirm(`Void receipt ${r.no}? The number is kept and marked VOID; the invoice balance goes back up.`)) { r.void = true; save(); render(); }
+});
+
+// ---------------- Quotations & invoices (shared editor) ----------------
+routes.quotes = (a, b) => {
+  if (a === 'new') return docEditor('q', null, b);
+  if (a === 'edit') return docEditor('q', db.quotes.find(q => q.no === b));
+  listDocs('q');
+};
+routes.invoices = (a, b) => {
+  if (a === 'new') return docEditor('i', null, b);
+  if (a === 'edit') return docEditor('i', db.invoices.find(i => i.no === b));
+  listDocs('i');
+};
+function listDocs(kind) {
+  const isQ = kind === 'q', list = isQ ? db.quotes : db.invoices;
+  $('#main').innerHTML = `<div class="bar"><h1>${isQ ? 'Quotations' : 'Invoices'}</h1><input class="search" id="q" placeholder="Search…"><a class="btn p" href="#/${isQ ? 'quotes' : 'invoices'}/new">+ New ${isQ ? 'quotation' : 'invoice'}</a></div><div class="tw"><table class="t" id="tbl"></table></div>
+  ${isQ ? '' : '<p class="small muted">Tip: the easiest way to make an invoice is from a won quotation → "Create invoice".</p>'}`;
+  const draw = () => {
+    const q = $('#q').value.toLowerCase();
+    const rows = list.filter(d => (d.no + d.project + client(d.clientId).name).toLowerCase().includes(q)).slice().reverse();
+    $('#tbl').innerHTML = `<tr><th>No.</th><th>Date</th><th>Client</th><th>Project</th><th class="r">Total (RM)</th>${isQ ? '' : '<th class="r">Balance</th><th>Due</th>'}<th>Status</th><th></th></tr>` +
+      (rows.map(d => `<tr><td><a href="#/${isQ ? 'quotes' : 'invoices'}/edit/${esc(d.no)}">${esc(d.no)}</a></td><td>${fmtD(d.date)}</td><td>${esc(client(d.clientId).name)}</td><td>${esc(d.project)}</td><td class="r">${rm(total(d))}</td>${isQ ? '' : `<td class="r">${rm(balanceOf(d))}</td><td>${fmtD(d.due)}</td>`}<td>${pill(isQ ? quoteStatus(d) : invStatus(d))}</td><td><a class="btn s" href="#/print/${isQ ? 'quote' : 'invoice'}/${esc(d.no)}">Print / PDF</a></td></tr>`).join('') || `<tr><td colspan="9" class="muted">Nothing yet.</td></tr>`);
+  };
+  $('#q').oninput = draw; draw();
+}
+function docEditor(kind, d, clientId) {
+  const isQ = kind === 'q', list = isQ ? db.quotes : db.invoices, isNew = !d;
+  if (!db.clients.length) { $('#main').innerHTML = `<div class="card"><h2>Add a client first</h2><p>Quotations and invoices need a client.</p><a class="btn p" href="#/clients/new">+ New client</a></div>`; return; }
+  d = d ? clone(d) : { no: nextNo(isQ ? 'QT' : 'INV', list), date: today(), clientId: clientId || '', project: '', items: [{ code: '', desc: '', qty: 1, unit: '', price: 0, disc: 0 }], discount: 0, status: 'Draft', notes: '' };
+  if (!isQ && !d.due) d.due = addDays(d.date, S().invoiceDueDays);
+  const svcOpts = [['', '— pick service —'], ...db.services.map(s => [s.code, `${s.code} · ${s.name} (RM${rm(s.price)})`])];
+  $('#main').innerHTML = `<div class="bar"><h1>${isNew ? 'New ' + (isQ ? 'quotation' : 'invoice') : esc(d.no)}</h1>
+    ${!isNew ? `<a class="btn" href="#/print/${isQ ? 'quote' : 'invoice'}/${esc(d.no)}">🖨️ Print / PDF</a>` : ''}
+    ${!isNew && isQ ? `<button class="btn" id="mkInv">→ Create invoice</button>` : ''}
+    ${!isNew && !isQ && !d.void ? `<button class="btn" id="pay">+ Record payment</button>` : ''}
+    ${!isNew ? `<a class="btn" target="_blank" href="${waLink(client(d.clientId).phone, isQ ? scriptFor(1, { q: d }) : scriptFor(5, { inv: list.find(x => x.no === d.no) }))}">💬 WhatsApp</a>` : ''}</div>
+  <form id="f"><div class="card"><div class="form">
+    ${field(isQ ? 'Quotation no.' : 'Invoice no.', 'no', d.no)}${field('Date', 'date', d.date, 'date')}
+    ${isQ ? sel('Status', 'status', MZ_LISTS.quoteStatus, d.status) : field('Due date', 'due', d.due, 'date')}
+    ${sel('Client *', 'clientId', [['', '— select —'], ...db.clients.map(c => [c.id, `${c.id} · ${c.name}`])], d.clientId)}
+    ${field('Project / title', 'project', d.project)}
+    ${isQ ? '' : field('Ref. quotation', 'quoteNo', d.quoteNo)}
+  </div></div>
+  <div class="card"><h2>Items</h2><div class="tw"><table class="t items"><thead><tr><th style="width:190px">Service</th><th>Description</th><th style="width:70px">Qty</th><th style="width:80px">Unit</th><th style="width:105px">Price (RM)</th><th style="width:70px">Disc %</th><th class="r" style="width:105px">Amount</th><th style="width:34px"></th></tr></thead><tbody id="lines"></tbody></table></div>
+  <p><button type="button" class="btn s" id="add">+ Add line</button></p>
+  <div style="display:flex;justify-content:flex-end"><table class="t" style="width:330px">
+    <tr><td>Subtotal</td><td class="r" id="sub"></td></tr>
+    <tr><td>Less discount (RM)</td><td class="r"><input type="number" step="any" name="discount" value="${esc(d.discount)}" style="width:110px;text-align:right"></td></tr>
+    <tr><td><b>TOTAL (RM)</b></td><td class="r"><b id="tot"></b></td></tr>
+    ${isQ ? '<tr><td>Deposit to start</td><td class="r" id="dep"></td></tr>' : `<tr><td>Paid</td><td class="r">${rm(isNew ? 0 : paidFor(d))}</td></tr><tr><td><b>Balance</b></td><td class="r"><b id="bal"></b></td></tr>`}
+  </table></div><p class="small muted" id="discWarn"></p></div>
+  <div class="card">${field('Notes (printed on document)', 'notes', d.notes, 'textarea', 'full')}</div>
+  <p><button class="btn p">Save</button> <a class="btn" href="#/${isQ ? 'quotes' : 'invoices'}">Back</a>
+  ${!isNew && !d.void ? `<button type="button" class="btn d" id="void">Mark VOID</button>` : ''}</p></form>`;
+
+  const drawLines = () => {
+    $('#lines').innerHTML = d.items.map((l, i) => `<tr data-i="${i}">
+      <td><select data-k="code">${opts(svcOpts, l.code)}</select></td><td><textarea data-k="desc" rows="2" style="min-height:40px">${esc(l.desc)}</textarea></td>
+      <td><input data-k="qty" type="number" step="any" value="${esc(l.qty)}"></td><td><input data-k="unit" value="${esc(l.unit)}"></td>
+      <td><input data-k="price" type="number" step="any" value="${esc(l.price)}"></td><td><input data-k="disc" type="number" step="any" value="${esc(l.disc)}"></td>
+      <td class="r" data-amt>${rm(lineAmt(l))}</td><td><button type="button" class="btn s d" data-rm="${i}">✕</button></td></tr>`).join('');
+    totals();
+  };
+  const totals = () => {
+    d.discount = +$('[name=discount]').value || 0;
+    $$('#lines tr').forEach(tr => tr.querySelector('[data-amt]').textContent = rm(lineAmt(d.items[tr.dataset.i])));
+    $('#sub').textContent = rm(subtotal(d)); $('#tot').textContent = rm(total(d));
+    if (isQ) $('#dep').textContent = rm(depositFor(total(d))) + (total(d) <= S().fullPayLimit ? ' (full)' : ` (${S().depositPct}%)`);
+    else $('#bal').textContent = rm(total(d) - (isNew ? 0 : paidFor(d)));
+    const pct = subtotal(d) ? ((subtotal(d) - total(d)) / subtotal(d) + d.items.reduce((a, l) => a + ((+l.qty || 0) * (+l.price || 0) - lineAmt(l)), 0) / subtotal(d)) * 100 : 0;
+    $('#discWarn').textContent = pct > S().maxNewClientDiscount ? `⚠️ Total discount is ${pct.toFixed(0)}%, above your ${S().maxNewClientDiscount}% limit for new clients.` : '';
+  };
+  $('#lines').addEventListener('input', e => {
+    const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
+    const l = d.items[tr.dataset.i]; l[k] = e.target.value;
+    if (k === 'code') { const s = service(l.code); if (s) { l.desc = s.desc; l.unit = s.unit; l.price = s.price; } drawLines(); } else totals();
+  });
+  $('#lines').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { d.items.splice(+b.dataset.rm, 1); if (!d.items.length) d.items.push({ code: '', desc: '', qty: 1, unit: '', price: 0, disc: 0 }); drawLines(); } });
+  $('#add').onclick = () => { d.items.push({ code: '', desc: '', qty: 1, unit: '', price: 0, disc: 0 }); drawLines(); };
+  $('[name=discount]').oninput = totals;
+  drawLines();
+
+  $('#f').onsubmit = e => {
+    e.preventDefault(); const f = formData(e.target);
+    if (!f.clientId) return alert('Please select a client.');
+    const items = d.items.filter(l => l.desc || l.code || +l.price).map(l => ({ ...l, qty: +l.qty || 0, price: +l.price || 0, disc: +l.disc || 0 }));
+    if (!items.length) return alert('Add at least one item.');
+    if ((isNew || f.no !== d.no) && list.some(x => x.no === f.no)) return alert('That number is already used. Numbers must never repeat.');
+    const old = list.find(x => x.no === d.no && !isNew);
+    const rec = { ...(old || {}), ...d, ...f, items, discount: +f.discount || 0 };
+    if (isQ && rec.status === 'Sent' && !rec.sentDate) rec.sentDate = today();
+    if (isQ && rec.status === 'Won') { const c = client(rec.clientId); if (['New lead', 'Quoted'].includes(c.status)) c.status = 'Active client'; }
+    if (isQ && ['Draft', 'Sent'].includes(rec.status)) { const c = client(rec.clientId); if (c.status === 'New lead') c.status = 'Quoted'; }
+    if (old) { if (!isQ && old.no !== rec.no) db.receipts.forEach(r => { if (r.invoiceNo === old.no) r.invoiceNo = rec.no; }); Object.keys(old).forEach(k => delete old[k]); Object.assign(old, rec); } else list.push(rec);
+    save(); toast('Saved'); go(`#/${isQ ? 'quotes' : 'invoices'}/edit/${rec.no}`);
+  };
+  if ($('#void')) $('#void').onclick = () => {
+    const rec = list.find(x => x.no === d.no);
+    if (!isQ && paidFor(rec) > 0) return alert('Void the receipts for this invoice first.');
+    if (confirm(`Mark ${d.no} as VOID? The number is kept so your numbering has no gaps.`)) { rec.void = true; save(); render(); }
+  };
+  if ($('#mkInv')) $('#mkInv').onclick = () => invoiceFromQuote(list.find(x => x.no === d.no));
+  if ($('#pay')) $('#pay').onclick = () => paymentForm(list.find(x => x.no === d.no));
+}
+
+function invoiceFromQuote(q) {
+  const t = total(q), already = r2(db.invoices.filter(i => i.quoteNo === q.no && !i.void).reduce((a, i) => a + total(i), 0));
+  const dep = depositFor(t), bal = r2(t - already);
+  modal(`<h2>Create invoice from ${esc(q.no)}</h2><p class="muted">Quotation total RM ${rm(t)} · already invoiced RM ${rm(already)}</p>
+  <p><button class="btn p" data-k="dep" ${already ? 'disabled' : ''}>Deposit invoice · RM ${rm(dep)}${dep === t ? ' (full payment)' : ''}</button></p>
+  <p><button class="btn" data-k="bal" ${bal <= 0 ? 'disabled' : ''}>Balance invoice · RM ${rm(bal)}</button></p>
+  <p><button class="btn" data-k="full" ${already ? 'disabled' : ''}>Full invoice with all items · RM ${rm(t)}</button></p>
+  <p><button class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Cancel</button></p>`);
+  $('#modalBox').onclick = e => {
+    const k = e.target.dataset.k; if (!k || e.target.disabled) return;
+    const no = nextNo('INV', db.invoices), base = { no, date: today(), due: addDays(today(), S().invoiceDueDays), clientId: q.clientId, project: q.project, quoteNo: q.no, discount: 0, notes: '' };
+    if (k === 'full') Object.assign(base, { items: clone(q.items), discount: q.discount });
+    else if (k === 'dep') base.items = [{ code: '', desc: dep === t ? `Full payment for quotation ${q.no} (${q.project || 'project'})` : `${S().depositPct}% deposit for quotation ${q.no} (${q.project || 'project'}), total RM${rm(t)}`, qty: 1, unit: 'lot', price: dep, disc: 0 }];
+    else base.items = [{ code: '', desc: `Balance for quotation ${q.no} (${q.project || 'project'}): total RM${rm(t)} less RM${rm(already)} invoiced`, qty: 1, unit: 'lot', price: bal, disc: 0 }];
+    if (k === 'dep' && dep !== t) base.due = today();
+    db.invoices.push(base);
+    if (q.status !== 'Won') { q.status = 'Won'; const c = client(q.clientId); if (['New lead', 'Quoted'].includes(c.status)) c.status = 'Active client'; }
+    save(); closeModal(); toast(no + ' created'); go('#/invoices/edit/' + no);
+  };
+}
+function paymentForm(inv) {
+  modal(`<h2>Record payment for ${esc(inv.no)}</h2><p class="muted">Balance RM ${rm(balanceOf(inv))}. A receipt is created automatically.</p>
+  <form id="pf"><div class="form">${field('Receipt no.', 'no', nextNo('RC', db.receipts))}${field('Date received', 'date', today(), 'date')}
+  ${field('Amount (RM)', 'amount', balanceOf(inv), 'number')}${sel('Method', 'method', MZ_LISTS.methods, 'Bank transfer')}${field('Bank / reference no.', 'ref', '')}</div>
+  <p><button class="btn p">Save & view receipt</button> <button type="button" class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Cancel</button></p></form>`);
+  $('#pf').onsubmit = e => {
+    e.preventDefault(); const f = formData(e.target);
+    if (!(+f.amount > 0)) return alert('Enter an amount.');
+    if (db.receipts.some(r => r.no === f.no)) return alert('Receipt number already used.');
+    if (+f.amount > balanceOf(inv) + 0.004 && !confirm('Amount is more than the balance. Continue?')) return;
+    db.receipts.push({ ...f, amount: r2(f.amount), invoiceNo: inv.no, clientId: inv.clientId });
+    save(); closeModal(); go('#/print/receipt/' + f.no);
+  };
+}
+
+// ---------------- Receipts ----------------
+routes.receipts = () => {
+  $('#main').innerHTML = `<div class="bar"><h1>Receipts</h1></div><p class="muted small">Receipts are created from an invoice → "Record payment".</p>${rcptTable(db.receipts)}`;
+};
+
+// ---------------- Sales log ----------------
+routes.log = () => {
+  const rows = [
+    ...db.quotes.map(q => ({ date: q.date, type: 'Quotation', no: q.no, c: client(q.clientId), project: q.project, amt: total(q), paid: '', bal: '', st: quoteStatus(q)[0], link: '#/quotes/edit/' + q.no })),
+    ...db.invoices.map(i => ({ date: i.date, type: 'Invoice', no: i.no, c: client(i.clientId), project: i.project, amt: total(i), paid: paidFor(i), bal: balanceOf(i), st: invStatus(i)[0], due: i.due, link: '#/invoices/edit/' + i.no })),
+  ].sort((a, b) => (a.date < b.date ? 1 : -1));
+  $('#main').innerHTML = `<div class="bar"><h1>Sales Log</h1><button class="btn" id="csv">⬇ Export CSV (Excel)</button></div>
+  <div class="tw"><table class="t"><tr><th>Date</th><th>Type</th><th>No.</th><th>Client</th><th>Project</th><th class="r">Amount</th><th class="r">Paid</th><th class="r">Balance</th><th>Due</th><th>Status</th></tr>
+  ${rows.map(r => `<tr><td>${fmtD(r.date)}</td><td>${r.type}</td><td><a href="${esc(r.link)}">${esc(r.no)}</a></td><td>${esc(r.c.name)}</td><td>${esc(r.project)}</td><td class="r">${rm(r.amt)}</td><td class="r">${r.paid === '' ? '' : rm(r.paid)}</td><td class="r">${r.bal === '' ? '' : rm(r.bal)}</td><td>${fmtD(r.due)}</td><td>${esc(r.st)}</td></tr>`).join('') || '<tr><td colspan="10" class="muted">Nothing yet.</td></tr>'}</table></div>`;
+  $('#csv').onclick = () => {
+    const q = v => `"${String(v ?? '').replace(/"/g, '""')}"`;
+    const csv = ['Date,Type,Doc no,Client ID,Client,Project,Amount,Paid,Balance,Due,Status', ...rows.map(r => [r.date, r.type, r.no, r.c.id, r.c.name, r.project, r.amt, r.paid, r.bal, r.due || '', r.st].map(q).join(','))].join('\r\n');
+    download(`Midzone Sales Log ${today()}.csv`, '﻿' + csv, 'text/csv');
+  };
+};
+
+// ---------------- Price list ----------------
+routes.services = () => {
+  const cats = [...new Set(db.services.map(s => s.cat))];
+  $('#main').innerHTML = `<div class="bar"><h1>Price List</h1><button class="btn p" id="addS">+ Add service</button></div>
+  <p class="muted small">★ = price already shown on midzone.lifestyle. Keep this list, your website and the Word price list the same. Changing a price here does not change old quotations.</p>
+  ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}<div class="small muted">${esc(s.desc)}</div></td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
+  const edit = s => {
+    const isNew = !s; s = s || { code: '', cat: 'Websites', name: '', unit: 'package', price: 0, desc: '' };
+    modal(`<h2>${isNew ? 'New service' : 'Edit ' + esc(s.code)}</h2><form id="sf"><div class="form">${field('Code', 'code', s.code)}${field('Category', 'cat', s.cat)}${field('Name', 'name', s.name)}${field('Unit', 'unit', s.unit)}${field('Price (RM)', 'price', s.price, 'number')}${field('Description (prints on documents)', 'desc', s.desc, 'textarea', 'full')}</div>
+    <p><button class="btn p">Save</button> <button type="button" class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Cancel</button> ${isNew ? '' : '<button type="button" class="btn d" id="delS">Delete</button>'}</p></form>`);
+    $('#sf').onsubmit = e => {
+      e.preventDefault(); const f = formData(e.target); f.price = +f.price || 0; f.code = f.code.trim().toUpperCase();
+      if (!f.code || !f.name) return alert('Code and name are required.');
+      if (db.services.some(x => x.code === f.code && x !== s)) return alert('Code already used.');
+      if (isNew) db.services.push(f); else Object.assign(s, f);
+      save(); closeModal(); routes.services();
+    };
+    if (!isNew) $('#delS').onclick = () => { if (confirm('Delete ' + s.code + '?')) { db.services = db.services.filter(x => x !== s); save(); closeModal(); routes.services(); } };
+  };
+  $('#addS').onclick = () => edit();
+  $$('[data-edit]').forEach(b => b.onclick = () => edit(service(b.dataset.edit)));
+};
+
+// ---------------- Playbook ----------------
+routes.playbook = () => {
+  const P = window.MZ_PLAYBOOK;
+  $('#main').innerHTML = `<div class="bar"><h1>Sales & Operations Playbook</h1></div>
+  <div class="card"><h2>The A–J customer journey</h2><ol class="steps">${P.stages.map(([a, b]) => `<li><b>${esc(a)}</b> · ${esc(b)}</li>`).join('')}</ol></div>
+  <div class="card"><h2>WhatsApp scripts</h2><p class="small muted">Words in {braces} are filled in automatically when you use the WhatsApp buttons on a client, quotation or invoice.</p>
+  ${P.scripts.map(([t, s], i) => `<h3>${esc(t)}</h3><div class="copy" id="s${i}">${esc(s)}</div><button class="btn s" data-copy="s${i}">Copy</button>`).join('')}</div>
+  <div class="card"><h2>Handling objections</h2><table class="t">${P.objections.map(([a, b]) => `<tr><td style="width:30%"><b>${esc(a)}</b></td><td>${esc(b)}</td></tr>`).join('')}</table></div>
+  <div class="card"><h2>Rules</h2><ul><li>No work starts before the deposit is in the bank.</li><li>No files or logins handed over before full payment.</li><li>Numbers never repeat. Cancelled documents are marked VOID, never deleted.</li><li>Chase overdue invoices on day 1, 7 and 14. Pause work after 7 days overdue.</li><li>Honest reviews only. No fake reviews, no guaranteed results.</li><li>Keep invoices, receipts and bills for 7 years (LHDN).</li><li>Export a backup from Settings every Friday.</li></ul></div>`;
+  $$('[data-copy]').forEach(b => b.onclick = () => { navigator.clipboard.writeText($('#' + b.dataset.copy).textContent).then(() => toast('Copied')); });
+};
+
+// ---------------- Settings & backup ----------------
+routes.settings = () => {
+  const s = S();
+  $('#main').innerHTML = `<div class="bar"><h1>Settings & Backup</h1></div>
+  <form class="card" id="f"><h2>Company details (printed on every document)</h2><div class="form">
+    ${field('Brand name', 'brand', s.brand)}${field('Registered name', 'regName', s.regName)}${field('Registration no.', 'regNo', s.regNo)}
+    ${field('Address line 1', 'address1', s.address1)}${field('Address line 2', 'address2', s.address2)}${field('Phone / WhatsApp', 'phone', s.phone)}
+    ${field('Email', 'email', s.email)}${field('Website', 'website', s.website)}${field('Prepared by', 'preparedBy', s.preparedBy)}
+  </div><h2 style="margin-top:18px">Bank (printed on invoices)</h2><div class="form">${field('Bank name', 'bankName', s.bankName)}${field('Account name', 'accountName', s.accountName)}${field('Account no.', 'accountNo', s.accountNo)}</div>
+  <h2 style="margin-top:18px">Terms</h2><div class="form">${field('Deposit %', 'depositPct', s.depositPct, 'number')}${field('Full payment if total ≤ RM', 'fullPayLimit', s.fullPayLimit, 'number')}${field('Quote valid (days)', 'quoteValidDays', s.quoteValidDays, 'number')}
+  ${field('Invoice due (days)', 'invoiceDueDays', s.invoiceDueDays, 'number')}${field('Extra work RM/hour', 'extraHourRate', s.extraHourRate, 'number')}${field('Max discount, new clients %', 'maxNewClientDiscount', s.maxNewClientDiscount, 'number')}
+  ${field('SST note', 'sstNote', s.sstNote, 'text', 'full')}</div><p><button class="btn p">Save settings</button></p></form>
+  <div class="card"><h2>💾 Backup & restore</h2>
+  <p>Your data is saved <b>only in this browser on this computer</b>. Export a backup every week and keep it in Google Drive (e.g. <i>#B-Midzone-Lifestyle/04-Finance/Backups</i>). To use another computer, import the latest backup there.</p>
+  <p><button class="btn p" id="exp">⬇ Export backup (.json)</button> <label class="btn" style="display:inline-flex;margin:0;color:var(--ink);font-size:14px">⬆ Import backup<input type="file" id="imp" accept=".json" hidden></label></p>
+  <p class="small muted">${db.clients.length} clients · ${db.quotes.length} quotations · ${db.invoices.length} invoices · ${db.receipts.length} receipts</p>
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><p><button class="btn d" id="reset">Erase all data in this browser</button></p></div>`;
+  $('#f').onsubmit = e => {
+    e.preventDefault(); const f = formData(e.target);
+    ['depositPct', 'fullPayLimit', 'quoteValidDays', 'invoiceDueDays', 'extraHourRate', 'maxNewClientDiscount'].forEach(k => f[k] = +f[k] || 0);
+    Object.assign(db.settings, f); save(); toast('Settings saved');
+  };
+  $('#exp').onclick = () => { download(`midzone-backoffice-backup-${today()}.json`, JSON.stringify({ app: 'midzone-backoffice', version: 1, exported: new Date().toISOString(), data: db }, null, 1)); localStorage.setItem('mzbo:lastBackup', new Date().toISOString()); backupHint(); toast('Backup downloaded'); };
+  $('#imp').onchange = e => {
+    const file = e.target.files[0]; if (!file) return;
+    const rd = new FileReader(); rd.onload = () => {
+      try { const j = JSON.parse(rd.result); const data = j.data || j; if (!data.settings || !Array.isArray(data.invoices)) throw new Error('Not a Midzone backup file');
+        if (!confirm(`Replace ALL data in this browser with the backup from ${j.exported ? fmtD(j.exported.slice(0, 10)) : 'this file'}?`)) return;
+        db = data; save(); load(); toast('Backup restored'); render();
+      } catch (err) { alert('Could not import: ' + err.message); }
+    }; rd.readAsText(file);
+  };
+  $('#reset').onclick = () => { if (prompt('Type ERASE to delete every client, quotation, invoice and receipt in this browser. Export a backup first!') === 'ERASE') { localStorage.removeItem(KEY); load(); save(); render(); } };
+};
+
+// ---------------- Printable documents ----------------
+routes.print = (type, no) => {
+  const s = S();
+  const head = title => `<div class="hd"><div><div class="brand">${esc(s.brand.split(' ')[0])} <b>${esc(s.brand.split(' ').slice(1).join(' '))}</b></div>
+    <div class="co">${esc(s.regName)} (${esc(s.regNo)})<br>${esc(s.address1)}, ${esc(s.address2)}<br>Tel/WhatsApp ${esc(s.phone)} · ${esc(s.email)} · ${esc(s.website)}</div></div><div class="ttl">${title}</div></div>`;
+  const foot = `<div class="foot">${esc(s.regName)} (${esc(s.regNo)}) · ${esc(s.website)} · ${esc(s.phone)}</div>`;
+  const toBlock = c => `<div class="to"><span class="muted small">BILL TO</span><br><b>${esc(c.name)}</b>${c.ssm ? ` (${esc(c.ssm)})` : ''}<br>${c.contact ? 'Attn: ' + esc(c.contact) + '<br>' : ''}${c.address ? esc(c.address) + '<br>' : ''}${[c.phone, c.email].filter(Boolean).map(esc).join(' · ')}</div>`;
+  const items = d => `<table class="li"><tr><th style="width:26px">No.</th><th>Description</th><th class="c" style="width:44px">Qty</th><th style="width:60px">Unit</th><th class="r" style="width:80px">Price (RM)</th><th class="c" style="width:46px">Disc</th><th class="r" style="width:88px">Amount (RM)</th></tr>
+    ${d.items.map((l, i) => `<tr><td>${i + 1}</td><td>${l.code ? `<b>${esc((service(l.code) || {}).name || l.code)}</b><br>` : ''}${esc(l.desc)}</td><td class="c">${l.qty}</td><td>${esc(l.unit)}</td><td class="r">${rm(l.price)}</td><td class="c">${+l.disc ? l.disc + '%' : ''}</td><td class="r">${rm(lineAmt(l))}</td></tr>`).join('')}</table>`;
+  const bar = (back, extra = '') => `<div class="bar no-print" style="max-width:210mm;margin:0 auto 14px"><a class="btn" href="${back}">← Back</a><span style="margin-right:auto"></span>${extra}<button class="btn p" onclick="window.print()">🖨️ Print / Save as PDF</button></div>`;
+  const terms = () => window.MZ_PLAYBOOK.terms.map(t => fill(t, { validDays: s.quoteValidDays, fullPayLimit: rm(s.fullPayLimit), depositPct: s.depositPct, extraHourRate: s.extraHourRate }));
+  const bank = `<b>${esc(s.accountName)}</b> · ${esc(s.bankName || '[bank name: set in Settings]')} · Acc. no. <b>${esc(s.accountNo || '[set in Settings]')}</b>`;
+
+  if (type === 'quote') {
+    const q = db.quotes.find(x => x.no === no); if (!q) return go('#/quotes'); const c = client(q.clientId), t = total(q), dep = depositFor(t);
+    document.title = `${q.no} ${c.name}`;
+    $('#main').innerHTML = bar('#/quotes/edit/' + encodeURIComponent(no)) + `<div class="doc">${head('QUOTATION')}
+    <div class="meta">${toBlock(c)}<table><tr><td class="k">Quotation no.</td><td><b>${esc(q.no)}</b></td></tr><tr><td class="k">Date</td><td>${fmtD(q.date)}</td></tr><tr><td class="k">Valid until</td><td>${fmtD(addDays(q.date, s.quoteValidDays))}</td></tr><tr><td class="k">Client ID</td><td>${esc(c.id)}</td></tr><tr><td class="k">Prepared by</td><td>${esc(s.preparedBy)}</td></tr></table></div>
+    ${q.project ? `<p><b>Project:</b> ${esc(q.project)}</p>` : ''}${q.void ? '<p class="stamp" style="color:#dc2626;border-color:#dc2626">VOID</p>' : ''}${items(q)}
+    <table class="tot"><tr><td>Subtotal</td><td class="r">${rm(subtotal(q))}</td></tr>${+q.discount ? `<tr><td>Less discount</td><td class="r">(${rm(q.discount)})</td></tr>` : ''}<tr class="big"><td>TOTAL (RM)</td><td class="r">${rm(t)}</td></tr><tr><td>Deposit to start</td><td class="r">${rm(dep)}</td></tr>${dep < t ? `<tr><td>Balance before launch</td><td class="r">${rm(t - dep)}</td></tr>` : ''}</table>
+    <p class="small muted">${esc(s.sstNote)}</p>${q.notes ? `<p>${esc(q.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    <div class="terms"><h4>Terms</h4>${terms().map((t, i) => `${i + 1}. ${esc(t)}`).join('<br>')}<br><br><h4>Payment</h4>${bank}</div>
+    <div class="sign"><div>Accepted by client (signature, name, stamp & date)</div><div>For ${esc(s.regName)}<br><br>${esc(s.preparedBy)}</div></div>${foot}</div>`;
+  } else if (type === 'invoice') {
+    const i = db.invoices.find(x => x.no === no); if (!i) return go('#/invoices'); const c = client(i.clientId), paid = paidFor(i), bal = balanceOf(i);
+    document.title = `${i.no} ${c.name}`;
+    $('#main').innerHTML = bar('#/invoices/edit/' + encodeURIComponent(no)) + `<div class="doc">${head('INVOICE')}
+    <div class="meta">${toBlock(c)}<table><tr><td class="k">Invoice no.</td><td><b>${esc(i.no)}</b></td></tr><tr><td class="k">Date</td><td>${fmtD(i.date)}</td></tr><tr><td class="k">Due date</td><td><b>${fmtD(i.due)}</b></td></tr><tr><td class="k">Client ID</td><td>${esc(c.id)}</td></tr>${i.quoteNo ? `<tr><td class="k">Ref. quotation</td><td>${esc(i.quoteNo)}</td></tr>` : ''}</table></div>
+    ${i.project ? `<p><b>Project:</b> ${esc(i.project)}</p>` : ''}${i.void ? '<p class="stamp" style="color:#dc2626;border-color:#dc2626">VOID</p>' : bal <= 0 ? '<p class="stamp">PAID</p>' : ''}${items(i)}
+    <table class="tot"><tr><td>Subtotal</td><td class="r">${rm(subtotal(i))}</td></tr>${+i.discount ? `<tr><td>Less discount</td><td class="r">(${rm(i.discount)})</td></tr>` : ''}<tr><td><b>Total</b></td><td class="r"><b>${rm(total(i))}</b></td></tr>${paid ? `<tr><td>Less: paid</td><td class="r">(${rm(paid)})</td></tr>` : ''}<tr class="big"><td>AMOUNT DUE (RM)</td><td class="r">${rm(Math.max(0, bal))}</td></tr></table>
+    <p class="small muted">${esc(s.sstNote)}</p>${i.notes ? `<p>${esc(i.notes).replace(/\n/g, '<br>')}</p>` : ''}
+    <div class="terms"><h4>Payment details</h4>${bank}<br>Please use <b>${esc(i.no)}</b> as the payment reference and send the transfer slip by WhatsApp to ${esc(s.phone)}.<br>Payment due by ${fmtD(i.due)}. Work may pause if payment is more than 7 days late. Ownership of deliverables passes to the client on full payment.</div>
+    <div class="sign"><div style="border:0">This is a computer-generated invoice.</div><div>For ${esc(s.regName)}</div></div>${foot}</div>`;
+  } else if (type === 'receipt') {
+    const r = db.receipts.find(x => x.no === no); if (!r) return go('#/receipts'); const c = client(r.clientId), inv = db.invoices.find(x => x.no === r.invoiceNo);
+    document.title = `${r.no} ${c.name}`;
+    const rows = [['Receipt no.', `<b>${esc(r.no)}</b>`], ['Date', fmtD(r.date)], ['Received from', `<b>${esc(c.name)}</b>${c.ssm ? ' (' + esc(c.ssm) + ')' : ''}`], ['The sum of', `<b>RM ${rm(r.amount)}</b>`], ['Amount in words', esc(words(+r.amount))],
+      ['Being payment for', `Invoice ${esc(r.invoiceNo)}${inv && inv.project ? ' · ' + esc(inv.project) : ''}`], ['Payment method', esc(r.method) + (r.ref ? ' · Ref: ' + esc(r.ref) : '')]];
+    if (inv) rows.push(['Invoice total', 'RM ' + rm(total(inv))], ['Balance outstanding', '<b>RM ' + rm(Math.max(0, balanceOf(inv))) + '</b>']);
+    $('#main').innerHTML = bar('#/receipts', c.phone ? `<a class="btn" target="_blank" href="${waLink(c.phone, `Hi ${(c.contact || c.name).split(' ')[0]}, thank you! We have received RM${rm(r.amount)} for ${r.invoiceNo}. Your receipt ${r.no} is attached.`)}">💬 WhatsApp</a>` : '') + `<div class="doc">${head('OFFICIAL RECEIPT')}
+    ${r.void ? '<p class="stamp" style="color:#dc2626;border-color:#dc2626">VOID</p>' : ''}
+    <table class="rcpt" style="width:100%;border-collapse:collapse">${rows.map(([k, v]) => `<tr><td class="k">${k}</td><td>${v}</td></tr>`).join('')}</table>
+    <p class="small muted" style="margin-top:14px">${esc(s.sstNote)}</p>
+    <div class="sign"><div style="border:0;color:#2563eb;font-style:italic">Thank you for your payment!</div><div>For ${esc(s.regName)}</div></div>${foot}</div>`;
+  }
+};
+
+// ---------------- Start ----------------
+load(); save(); render();
+})();
