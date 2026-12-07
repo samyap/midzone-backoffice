@@ -9,6 +9,7 @@ It runs the company's A-to-Z sales flow from the Company Kit:
 | Page | What it does |
 |---|---|
 | Dashboard | Money collected, outstanding, overdue invoices, quotes to follow up (Day 2/5/10), which lead source brings paying clients |
+| Find Customers | Searches Google Maps by business type + area, scores each business (no website = hot lead), saves prospects, opens WhatsApp with a ready opener (EN/BM/CN), converts a prospect into a client |
 | Clients | Client register (C-YYYY-###), lead source, status, history, one-tap WhatsApp scripts |
 | Quotations | QT-YYYY-### with items picked from the price list, auto deposit rule (50%, or 100% if ≤ RM500), print/PDF |
 | Invoices | Create from a quotation (deposit / balance / full), due dates, payment status, print/PDF |
@@ -34,6 +35,17 @@ Your clients, quotations, invoices and receipts are saved **in the browser you u
 2. Framework preset: **None**. Build command: *(empty)*. Output directory: `/`.
 3. Deploy. Add a custom domain, e.g. `office.midzone.lifestyle`.
 4. **Lock it down (important):** Cloudflare **Zero Trust → Access → Applications → Add → Self-hosted**, domain `office.midzone.lifestyle` (and the `*.pages.dev` address), policy **Allow → Emails → midzoneonlinestore@gmail.com**. Free for up to 50 users. Only you can open the page after logging in with a one-time email code.
+
+## Find Customers (Google Maps) setup
+
+The search runs through `functions/api/places.js` (a Cloudflare Pages Function), so the Google key never reaches the browser.
+
+1. **Google Cloud** (console.cloud.google.com): create project `midzone-backoffice` → enable **Places API (New)** → link a billing account.
+2. **Free-tier cap:** APIs & Services → Places API (New) → **Quotas** → set *Text Search requests per day* to **30**. Google then refuses the 31st search, so it stays inside the free monthly allowance.
+3. **API key:** Credentials → Create API key → restrict it to **Places API (New)** only.
+4. **Cloudflare:** Workers & Pages → `midzone-backoffice` → Settings → Variables and Secrets → add **Secret** `GOOGLE_PLACES_KEY` = the key (Production) → redeploy.
+
+Rules kept in the app: prospects never contacted are removed after 30 days (Google Maps data terms); WhatsApp only to mobile numbers, one at a time, with a STOP opt-out; "Do not contact" is never messaged again.
 
 ## Run locally
 

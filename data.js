@@ -49,10 +49,14 @@ window.MZ_DEFAULTS = {
 };
 
 window.MZ_LISTS = {
-  sources: ['Website WhatsApp', 'Google Ads', 'Google Business', 'Facebook', 'Instagram', 'TikTok', 'Xiaohongshu', 'Referral', 'Walk-in / event', 'Cold outreach', 'Other'],
+  sources: ['Google Maps', 'Website WhatsApp', 'Google Ads', 'Google Business', 'Facebook', 'Instagram', 'TikTok', 'Xiaohongshu', 'Referral', 'Walk-in / event', 'Cold outreach', 'Other'],
   clientStatus: ['New lead', 'Quoted', 'Active client', 'Monthly client', 'Completed', 'Lost / later'],
   quoteStatus: ['Draft', 'Sent', 'Won', 'Lost'],
   methods: ['Bank transfer', 'DuitNow', 'Cash', 'Cheque', 'Other'],
+  prospectStatus: ['Found', 'Contacted', 'Replied', 'Meeting', 'Converted', 'Not interested', 'Do not contact'],
+  businessTypes: ['bakery', 'cake shop', 'cafe', 'restaurant', 'beauty salon', 'nail salon', 'barber', 'used car dealer', 'tuition centre', 'dental clinic', 'florist', 'boutique', 'pet shop', 'car workshop', 'laundry'],
+  areas: ['Cheras', 'Kajang', 'Ampang', 'Puchong', 'Bangsar', 'Petaling Jaya', 'Subang Jaya', 'Setapak', 'Kepong', 'Bukit Jalil', 'Seri Kembangan', 'Shah Alam'],
+  servedIndustries: ['bakery', 'cake', 'cafe', 'restaurant', 'food', 'salon', 'beauty', 'barber', 'car', 'auto', 'tuition', 'education', 'clinic', 'dental', 'florist'],
 };
 
 window.MZ_PLAYBOOK = {
@@ -78,6 +82,16 @@ window.MZ_PLAYBOOK = {
     ['7. Payment reminder', 'Hi {name}, a friendly reminder that invoice {invoice} (RM{amount}) was due on {due}. Could you let me know when payment will be made? Thank you 🙏'],
     ['8. Review request (Day 7)', 'Hi {name}, thank you for working with us! If you\'re happy with the result, an honest Google review would help a small business like ours a lot 🙏 [review link]'],
   ],
+  openers: {
+    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras. I found you on Google Maps and noticed {hook}. We build simple mobile websites for small businesses, ready in 5 days from RM499, that send customers straight to your WhatsApp. Can I send you 2 examples? If not interested, just reply STOP and I won't message again 🙏",
+    BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras. Saya jumpa kedai anda di Google Maps dan perasan {hookBM}. Kami bina laman web mudah untuk perniagaan kecil, siap dalam 5 hari dari RM499, terus ke WhatsApp anda. Boleh saya hantar 2 contoh? Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
+    CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam。我在 Google 地图上看到您的店，发现{hookCN}。我们为小商家做简单的手机网站，5天完成，RM499起，客户可直接 WhatsApp 联系您。可以发2个例子给您看看吗？如果没兴趣，回复 STOP 我就不会再打扰 🙏",
+  },
+  hooks: {
+    none: ['you don\'t have a website yet', 'anda belum ada laman web', '您还没有网站'],
+    social: ['your website link goes to a social media page', 'pautan laman web anda hanya ke media sosial', '您的网站链接只是社交媒体页面'],
+    reviews: ['you could get more customers from Google', 'anda boleh dapat lebih ramai pelanggan dari Google', '您可以从 Google 获得更多顾客'],
+  },
   objections: [
     ['"Too expensive."', 'Which part matters most? We can start with the RM499 page now and add pages later. Agencies charge RM3,000+ for similar work.'],
     ['"My nephew can do it for free."', 'That works for some people. What we add is a 5-day deadline, a written agreement, Google set-up and support after launch.'],

@@ -20,7 +20,10 @@ function load() {
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
   if (!db) db = clone(window.MZ_DEFAULTS);
   db.settings = { ...window.MZ_DEFAULTS.settings, ...(db.settings || {}) };
-  ['clients', 'quotes', 'invoices', 'receipts', 'services'].forEach(k => db[k] = db[k] || []);
+  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects'].forEach(k => db[k] = db[k] || []);
+  // Google Maps data rule: prospects never contacted are removed after 30 days.
+  const cutoff = addDays(today(), -30);
+  db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
 }
 function save() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert('Could not save in this browser: ' + e.message); }
@@ -114,6 +117,7 @@ routes.dashboard = () => {
   const won = db.quotes.filter(q => q.status === 'Won').length, lost = db.quotes.filter(q => q.status === 'Lost').length;
   const follow = openQ.filter(q => q.status === 'Sent').map(q => ({ q, age: daysBetween(q.sentDate || q.date, t) })).filter(x => [2, 5, 10].some(d => x.age >= d)).sort((a, b) => b.age - a.age);
   const monthly = db.clients.filter(c => c.status === 'Monthly client').length;
+  const todayProspects = db.prospects.filter(p => p.status === 'Found' && p.score >= 60).length;
   // lead sources
   const src = {};
   db.clients.forEach(c => { const k = c.source || 'Unknown'; src[k] = src[k] || { leads: 0, won: 0, rev: 0 }; src[k].leads++; });
@@ -131,11 +135,16 @@ routes.dashboard = () => {
     <div class="kpi"><small>Open quotes (${openQ.length})</small><b>RM ${rm(openQ.reduce((a, q) => a + total(q), 0))}</b></div>
     <div class="kpi"><small>Win rate · Monthly clients</small><b>${won + lost ? Math.round(won / (won + lost) * 100) + '%' : '–'} · ${monthly}</b></div>
   </div>
+  <div class="card"><div class="bar" style="margin-bottom:10px"><h2 style="margin:0;margin-right:auto">🔎 Find new customers on Google Maps</h2><span class="muted small">${todayProspects} good prospects to contact · <a href="#/prospects/saved">saved prospects</a></span></div>
+    <form id="quickFind" style="display:flex;gap:8px;flex-wrap:wrap"><input list="dl-types" name="type" placeholder="Business type, e.g. bakery" style="flex:1;min-width:180px"><input list="dl-areas" name="area" placeholder="Area, e.g. Cheras" style="flex:1;min-width:150px"><button class="btn p">Search</button></form>
+    <datalist id="dl-types">${MZ_LISTS.businessTypes.map(t => `<option value="${esc(t)}">`).join('')}</datalist><datalist id="dl-areas">${MZ_LISTS.areas.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+    <p class="small muted" style="margin:8px 0 0">Searches today: ${searchesToday()} of ${DAILY_SEARCHES} free</p></div>
   <div class="grid2">
     <div class="card"><h2>⚠️ Chase payment</h2>${overdue.length ? `<table class="t"><tr><th>Invoice</th><th>Client</th><th class="r">Balance</th><th>Due</th><th></th></tr>${overdue.map(i => `<tr><td><a href="#/print/invoice/${esc(i.no)}">${esc(i.no)}</a></td><td>${esc(client(i.clientId).name)}</td><td class="r">${rm(balanceOf(i))}</td><td>${pill(invStatus(i))}</td><td><a class="btn s" target="_blank" href="${waLink(client(i.clientId).phone, scriptFor(6, { inv: i }))}">WhatsApp</a></td></tr>`).join('')}</table>` : '<p class="muted">Nothing overdue. 🎉</p>'}</div>
     <div class="card"><h2>📞 Follow up quotes</h2>${follow.length ? `<table class="t"><tr><th>Quote</th><th>Client</th><th class="r">Total</th><th>Sent</th><th></th></tr>${follow.map(({ q, age }) => `<tr><td><a href="#/quotes/edit/${esc(q.no)}">${esc(q.no)}</a></td><td>${esc(client(q.clientId).name)}</td><td class="r">${rm(total(q))}</td><td>${age} days ago</td><td><a class="btn s" target="_blank" href="${waLink(client(q.clientId).phone, scriptFor(age >= 10 ? 4 : age >= 5 ? 3 : 2, { q }))}">Day ${age >= 10 ? 10 : age >= 5 ? 5 : 2}</a></td></tr>`).join('')}</table>` : '<p class="muted">No quotes waiting for follow-up. Mark quotes as "Sent" to track them here.</p>'}</div>
   </div>
   <div class="card"><h2>📈 Which marketing works (lead source)</h2>${Object.keys(src).length ? `<div class="tw"><table class="t"><tr><th>Source</th><th class="r">Leads</th><th class="r">Became clients</th><th class="r">Conversion</th><th class="r">Revenue collected (RM)</th></tr>${Object.entries(src).sort((a, b) => b[1].rev - a[1].rev).map(([k, v]) => `<tr><td>${esc(k)}</td><td class="r">${v.leads}</td><td class="r">${v.won}</td><td class="r">${Math.round(v.won / v.leads * 100)}%</td><td class="r">${rm(v.rev)}</td></tr>`).join('')}</table></div>` : '<p class="muted">Add clients with their lead source to see this.</p>'}</div>`;
+  $('#quickFind').onsubmit = e => { e.preventDefault(); const f = formData(e.target); if (!f.type.trim()) return alert('Type a business type.'); go(`#/prospects/search/${encodeURIComponent(f.type.trim())}/${encodeURIComponent(f.area.trim())}`); };
 };
 
 function scriptFor(idx, { q, inv, c } = {}) {
@@ -485,6 +494,146 @@ routes.print = (type, no) => {
     <div class="sign"><div style="border:0;color:#2563eb;font-style:italic">Thank you for your payment!</div><div>For ${esc(s.regName)}</div></div>${foot}</div>`;
   }
 };
+
+// ---------------- Prospect Finder (Google Maps) ----------------
+const DAILY_SEARCHES = 30; // matches the Google Cloud quota cap = stays inside the free tier
+let lastResults = { query: '', places: [], next: null };
+function searchesToday() {
+  try { const u = JSON.parse(localStorage.getItem('mzbo:searches') || '{}'); return u.day === today() ? u.n : 0; } catch (e) { return 0; }
+}
+function countSearch() { try { localStorage.setItem('mzbo:searches', JSON.stringify({ day: today(), n: searchesToday() + 1 })); } catch (e) {} }
+function siteKind(url) {
+  if (!url) return 'none';
+  return /facebook\.com|fb\.com|instagram\.com|linktr\.ee|sites\.google\.com|wa\.me|whatsapp|tiktok\.com|shopee\.|lazada\./i.test(url) ? 'social' : 'site';
+}
+const isMobile = phone => /^(\+?60|0)1\d/.test(String(phone || '').replace(/[\s-]/g, ''));
+function scorePlace(p) {
+  let s = 0; const why = []; const kind = siteKind(p.website);
+  if (kind === 'none') { s += 40; why.push('No website'); } else if (kind === 'social') { s += 20; why.push('Only social/link page'); }
+  if (p.phone) { s += 20; why.push(isMobile(p.phone) ? 'Mobile number' : 'Has phone'); }
+  if ((p.reviews || 0) < 20) { s += 10; why.push('Under 20 reviews'); }
+  const text = (p.category + ' ' + p.name).toLowerCase();
+  if (MZ_LISTS.servedIndustries.some(w => text.includes(w))) { s += 10; why.push('Industry we serve'); }
+  return { score: Math.min(100, s), why, kind };
+}
+const scorePill = n => pill([String(n), n >= 80 ? 'green' : n >= 60 ? 'blue' : '']);
+function openerFor(p, lang) {
+  const P = window.MZ_PLAYBOOK, k = siteKind(p.website), h = P.hooks[k === 'site' ? 'reviews' : k];
+  const idx = { EN: 0, BM: 1, CN: 2 }[lang] ?? 0;
+  return fill(P.openers[lang] || P.openers.EN, { business: p.name, hook: h[0], hookBM: h[1], hookCN: h[2] }).replace(/\{hook\w*\}/g, h[idx]);
+}
+const waFor = (p, lang) => isMobile(p.phone) ? waLink(p.phone, openerFor(p, lang)) : '';
+
+async function searchPlaces(query, pageToken) {
+  if (searchesToday() >= DAILY_SEARCHES) throw new Error(`You've used today's ${DAILY_SEARCHES} free searches. Try again tomorrow.`);
+  const r = await fetch('api/places', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query, pageToken }) });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.message || (r.status === 404 ? 'Search service not found. It only works on the Cloudflare site, not when opened as a file.' : 'Search failed (' + r.status + ').'));
+  countSearch();
+  return j;
+}
+
+routes.prospects = () => {
+  const parts = (location.hash || '').split('/').map(decodeURIComponent); // #/prospects/<view>/<type>/<area>
+  const view = parts[2] || 'search';
+  if (view === 'saved') return savedProspects();
+  const type = parts[3] || '', area = parts[4] || '';
+  const lang = S().openerLang || 'EN';
+  $('#main').innerHTML = `<div class="bar"><h1>Find Customers</h1><a class="btn" id="savedLink" href="#/prospects/saved">📋 Saved prospects (${db.prospects.filter(p => !['Converted', 'Not interested', 'Do not contact'].includes(p.status)).length})</a></div>
+  <form class="card" id="sf"><div class="form">
+    <div><label>Business type</label><input name="type" list="dl-types2" value="${esc(type)}" placeholder="e.g. bakery"></div>
+    <div><label>Area</label><input name="area" list="dl-areas2" value="${esc(area)}" placeholder="e.g. Cheras"></div>
+    <div><label>Message language</label><select name="lang">${opts([['EN', 'English'], ['BM', 'Bahasa Melayu'], ['CN', '中文']], lang)}</select></div>
+    <div style="display:flex;align-items:flex-end;gap:8px"><button class="btn p">🔎 Search Google Maps</button></div>
+  </div>
+  <datalist id="dl-types2">${MZ_LISTS.businessTypes.map(t => `<option value="${esc(t)}">`).join('')}</datalist><datalist id="dl-areas2">${MZ_LISTS.areas.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
+  <p class="small muted" style="margin:10px 0 0">Searches today: <b id="used">${searchesToday()}</b> of ${DAILY_SEARCHES} free. Each search returns up to 20 businesses. Not-contacted prospects are removed after 30 days (Google's data rule).</p></form>
+  <div class="bar"><label style="display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--ink)"><input type="checkbox" id="hideSite" style="width:auto" ${S().hideWithSite !== false ? 'checked' : ''}> Hide businesses that already have a real website</label>
+  <label style="display:flex;gap:6px;align-items:center;margin:0;font-size:13px;color:var(--ink)"><input type="checkbox" id="hideSaved" style="width:auto" checked> Hide already saved</label></div>
+  <div id="res"></div>`;
+  const draw = () => {
+    const hideSite = $('#hideSite').checked, hideSaved = $('#hideSaved').checked, lang2 = $('[name=lang]').value;
+    const saved = new Set(db.prospects.map(p => p.placeId));
+    $('#savedLink').textContent = `📋 Saved prospects (${db.prospects.filter(p => !['Converted', 'Not interested', 'Do not contact'].includes(p.status)).length})`;
+    const rows = lastResults.places.filter(p => p.status !== 'CLOSED_PERMANENTLY' && p.status !== 'CLOSED_TEMPORARILY')
+      .map(p => ({ ...p, ...scorePlace(p) })).filter(p => !(hideSite && p.kind === 'site') && !(hideSaved && saved.has(p.placeId)))
+      .sort((a, b) => b.score - a.score);
+    if (!lastResults.query) { $('#res').innerHTML = '<div class="card muted">Pick a business type and area, then search. Best first tries: "bakery" + "Cheras", "beauty salon" + "Kajang".</div>'; return; }
+    $('#res').innerHTML = `<div class="tw"><table class="t"><tr><th class="c">Score</th><th>Business</th><th>Phone</th><th>Website</th><th class="r">Google rating</th><th></th></tr>
+      ${rows.map(p => `<tr><td class="c">${scorePill(p.score)}</td><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.category)}${p.category ? ' · ' : ''}${esc(p.address)}</div><div class="small" style="color:var(--teal)">${esc(p.why.join(' · '))}</div></td>
+        <td>${esc(p.phone) || '<span class="muted">–</span>'}</td>
+        <td>${p.kind === 'none' ? pill(['None', 'green']) : `<a href="${esc(p.website)}" target="_blank" rel="noopener">${p.kind === 'social' ? 'Social/link page' : 'Website'}</a>`}</td>
+        <td class="r">${p.rating != null ? `${p.rating} ★ (${p.reviews})` : '<span class="muted">–</span>'}</td>
+        <td style="white-space:nowrap">${saved.has(p.placeId) ? pill(['Saved', 'blue']) : `<button class="btn s p" data-save="${esc(p.placeId)}">Save</button>`}
+          ${waFor(p, lang2) ? `<a class="btn s" target="_blank" rel="noopener" data-wa="${esc(p.placeId)}" href="${waFor(p, lang2)}">💬</a>` : ''}
+          <a class="btn s" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Map</a></td></tr>`).join('') || '<tr><td colspan="6" class="muted">No matches with these filters. Untick "Hide businesses that already have a real website" to see all.</td></tr>'}</table></div>
+      <p class="small muted">Results from Google Maps for "${esc(lastResults.query)}" · ${lastResults.places.length} found${lastResults.next ? ` · <button class="btn s" id="more">Load 20 more (uses 1 search)</button>` : ''}</p>`;
+    $$('[data-save]').forEach(b => b.onclick = () => { saveProspect(lastResults.places.find(x => x.placeId === b.dataset.save)); draw(); });
+    $$('[data-wa]').forEach(a => a.addEventListener('click', () => { const p = lastResults.places.find(x => x.placeId === a.dataset.wa); const sp = saveProspect(p, true); sp.status = 'Contacted'; sp.contacted = today(); save(); setTimeout(draw, 300); }));
+    if ($('#more')) $('#more').onclick = async () => { try { $('#more').disabled = true; const j = await searchPlaces(lastResults.query, lastResults.next); lastResults.places.push(...j.places); lastResults.next = j.nextPageToken; $('#used').textContent = searchesToday(); draw(); } catch (err) { alert(err.message); } };
+  };
+  const run = async (q) => {
+    $('#res').innerHTML = '<div class="card muted">Searching Google Maps…</div>';
+    try { const j = await searchPlaces(q); lastResults = { query: q, places: j.places || [], next: j.nextPageToken }; $('#used').textContent = searchesToday(); draw(); }
+    catch (err) { $('#res').innerHTML = `<div class="notice">${esc(err.message)}</div>`; }
+  };
+  $('#sf').onsubmit = e => {
+    e.preventDefault(); const f = formData(e.target); S().openerLang = f.lang; save();
+    if (!f.type.trim()) return alert('Type a business type.');
+    const q = f.area.trim() ? `${f.type.trim()} in ${f.area.trim()}, Malaysia` : `${f.type.trim()}, Malaysia`;
+    history.replaceState(null, '', `#/prospects/search/${encodeURIComponent(f.type.trim())}/${encodeURIComponent(f.area.trim())}`);
+    run(q);
+  };
+  $('#hideSite').onchange = () => { S().hideWithSite = $('#hideSite').checked; save(); draw(); };
+  $('#hideSaved').onchange = draw; $('[name=lang]').onchange = () => { S().openerLang = $('[name=lang]').value; save(); draw(); };
+  const q = type ? (area ? `${type} in ${area}, Malaysia` : `${type}, Malaysia`) : '';
+  if (q && q !== lastResults.query) run(q); else draw();
+};
+
+function saveProspect(p, quiet) {
+  let sp = db.prospects.find(x => x.placeId === p.placeId);
+  if (sp) return sp;
+  const sc = scorePlace(p);
+  sp = { id: nextNo('P', db.prospects, 'id'), placeId: p.placeId, name: p.name, category: p.category, address: p.address, phone: p.phone, website: p.website,
+    mapsUrl: p.mapsUrl, rating: p.rating, reviews: p.reviews, score: sc.score, why: sc.why.join(' · '), status: 'Found', found: today(), contacted: '', notes: '', query: lastResults.query };
+  db.prospects.push(sp); save(); if (!quiet) toast(p.name + ' saved');
+  return sp;
+}
+
+function savedProspects() {
+  const lang = S().openerLang || 'EN';
+  $('#main').innerHTML = `<div class="bar"><h1>Saved prospects</h1><select id="fs" style="max-width:190px"><option value="open">Open (to work on)</option><option value="">All</option>${opts(MZ_LISTS.prospectStatus)}</select><a class="btn p" href="#/prospects">🔎 Find more</a></div>
+  <p class="small muted">Highest score first. 💬 opens WhatsApp with your opener ready and marks the prospect Contacted. Anyone who says no → "Do not contact".</p><div class="tw"><table class="t" id="tbl"></table></div>`;
+  const draw = () => {
+    const fs = $('#fs').value;
+    const rows = db.prospects.filter(p => fs === 'open' ? !['Converted', 'Not interested', 'Do not contact'].includes(p.status) : (!fs || p.status === fs))
+      .sort((a, b) => b.score - a.score);
+    $('#tbl').innerHTML = `<tr><th class="c">Score</th><th>Business</th><th>Phone</th><th>Status</th><th>Found / contacted</th><th>Notes</th><th></th></tr>` + (rows.map(p => `<tr data-id="${esc(p.id)}">
+      <td class="c">${scorePill(p.score)}</td><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.category)} · ${esc(p.address)}</div><div class="small" style="color:var(--teal)">${esc(p.why)}</div></td>
+      <td>${esc(p.phone)}</td><td><select data-k="status" style="min-width:130px">${opts(MZ_LISTS.prospectStatus, p.status)}</select></td>
+      <td class="small">${fmtD(p.found)}${p.contacted ? '<br>✉ ' + fmtD(p.contacted) : ''}</td>
+      <td><input data-k="notes" value="${esc(p.notes)}" placeholder="e.g. owner Ah Meng, call after 3pm"></td>
+      <td style="white-space:nowrap">${p.status !== 'Do not contact' && waFor(p, lang) ? `<a class="btn s" target="_blank" rel="noopener" data-wa href="${waFor(p, lang)}">💬</a>` : ''}
+        <a class="btn s" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Map</a>
+        ${p.status === 'Converted' ? `<a class="btn s" href="#/clients/view/${esc(p.clientId)}">Client</a>` : `<button class="btn s p" data-conv>→ Client</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No prospects here yet.</td></tr>');
+  };
+  $('#fs').onchange = draw; draw();
+  $('#tbl').addEventListener('change', e => {
+    const tr = e.target.closest('tr[data-id]'), k = e.target.dataset.k; if (!tr || !k) return;
+    const p = db.prospects.find(x => x.id === tr.dataset.id); p[k] = e.target.value;
+    if (k === 'status' && e.target.value === 'Contacted' && !p.contacted) p.contacted = today();
+    save(); if (k === 'status') { toast('Status updated'); draw(); }
+  });
+  $('#tbl').addEventListener('click', e => {
+    const tr = e.target.closest('tr[data-id]'); if (!tr) return; const p = db.prospects.find(x => x.id === tr.dataset.id);
+    if (e.target.closest('[data-wa]')) { if (p.status === 'Found') { p.status = 'Contacted'; p.contacted = today(); save(); setTimeout(draw, 300); } }
+    if (e.target.closest('[data-conv]')) {
+      const id = nextNo('C', db.clients, 'id');
+      db.clients.push({ id, name: p.name, contact: '', phone: p.phone, email: '', address: p.address, ssm: '', industry: p.category, source: 'Google Maps', status: 'New lead', created: today(), referredBy: '', links: [p.website, p.mapsUrl].filter(Boolean).join(' '), notes: p.notes });
+      p.status = 'Converted'; p.clientId = id; save(); toast(p.name + ' is now client ' + id); go('#/clients/view/' + id);
+    }
+  });
+}
 
 // ---------------- Start ----------------
 load(); save(); render();
