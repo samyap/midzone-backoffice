@@ -21,7 +21,11 @@ It runs the company's A-to-Z sales flow from the Company Kit:
 
 No build step and no server: plain `index.html`, `styles.css`, `data.js`, `app.js`.
 
-## Where is the data?
+## Cloud sync
+
+Every save is uploaded to a private Cloudflare D1 database (`midzone-backoffice-db`, bound to the Pages project as `DB`) through `functions/api/sync.js`, behind the Cloudflare Access login. Other browsers and your phone pull changes every 10 seconds and when the tab is focused. Conflicts: the newest change to a record wins. The sidebar shows "☁️ Synced hh:mm". Settings → "Clear this browser's copy" re-downloads everything from the cloud.
+
+## Where is the data? (before cloud sync)
 
 Your clients, quotations, invoices and receipts are saved **in the browser you use** (localStorage). **None of it is saved in this repo.**
 

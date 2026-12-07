@@ -25,10 +25,11 @@ function load() {
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
 }
-function save() {
+function localSave() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert('Could not save in this browser: ' + e.message); }
   backupHint();
 }
+function save() { stampDirty(); localSave(); schedulePush(); }
 const S = () => db.settings;
 
 function nextNo(prefix, list, field = 'no') {
@@ -426,10 +427,10 @@ routes.settings = () => {
   ${field('Invoice due (days)', 'invoiceDueDays', s.invoiceDueDays, 'number')}${field('Extra work RM/hour', 'extraHourRate', s.extraHourRate, 'number')}${field('Max discount, new clients %', 'maxNewClientDiscount', s.maxNewClientDiscount, 'number')}
   ${field('SST note', 'sstNote', s.sstNote, 'text', 'full')}</div><p><button class="btn p">Save settings</button></p></form>
   <div class="card"><h2>💾 Backup & restore</h2>
-  <p>Your data is saved <b>only in this browser on this computer</b>. Export a backup every week and keep it in Google Drive (e.g. <i>#B-Midzone-Lifestyle/04-Finance/Backups</i>). To use another computer, import the latest backup there.</p>
+  <p>Your data syncs to your private Cloudflare database, so every browser and your phone show the same clients, quotations and invoices after logging in. Still export a backup every week and keep it in Google Drive (<i>#B-Midzone-Lifestyle/04-Finance/Backups</i>) as an extra copy.</p>
   <p><button class="btn p" id="exp">⬇ Export backup (.json)</button> <label class="btn" style="display:inline-flex;margin:0;color:var(--ink);font-size:14px">⬆ Import backup<input type="file" id="imp" accept=".json" hidden></label></p>
   <p class="small muted">${db.clients.length} clients · ${db.quotes.length} quotations · ${db.invoices.length} invoices · ${db.receipts.length} receipts</p>
-  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><p><button class="btn d" id="reset">Erase all data in this browser</button></p></div>`;
+  <hr style="border:0;border-top:1px solid var(--line);margin:16px 0"><p><button class="btn d" id="reset">Clear this browser's copy</button> <span class="small muted">Removes data from this browser only and downloads it again from the cloud. Cloud data is not deleted.</span></p></div>`;
   $('#f').onsubmit = e => {
     e.preventDefault(); const f = formData(e.target);
     ['depositPct', 'fullPayLimit', 'quoteValidDays', 'invoiceDueDays', 'extraHourRate', 'maxNewClientDiscount'].forEach(k => f[k] = +f[k] || 0);
@@ -441,11 +442,11 @@ routes.settings = () => {
     const rd = new FileReader(); rd.onload = () => {
       try { const j = JSON.parse(rd.result); const data = j.data || j; if (!data.settings || !Array.isArray(data.invoices)) throw new Error('Not a Midzone backup file');
         if (!confirm(`Replace ALL data in this browser with the backup from ${j.exported ? fmtD(j.exported.slice(0, 10)) : 'this file'}?`)) return;
-        db = data; save(); load(); toast('Backup restored'); render();
+        db = data; load(); stampDirtyAll(); save(); toast('Backup restored'); render();
       } catch (err) { alert('Could not import: ' + err.message); }
     }; rd.readAsText(file);
   };
-  $('#reset').onclick = () => { if (prompt('Type ERASE to delete every client, quotation, invoice and receipt in this browser. Export a backup first!') === 'ERASE') { localStorage.removeItem(KEY); load(); save(); render(); } };
+  $('#reset').onclick = () => { if (confirm('Clear this browser\'s copy and download everything again from the cloud? Changes not yet synced in this browser will be lost.')) { localStorage.removeItem(KEY); localStorage.removeItem('mzbo:sync'); location.reload(); } };
 };
 
 // ---------------- Printable documents ----------------
@@ -635,6 +636,121 @@ function savedProspects() {
   });
 }
 
+// ---------------- Cloud sync (Cloudflare D1) ----------------
+// Every save is pushed to /api/sync; other browsers pull changes every 10 s and on focus.
+// Records are compared with the last synced copy ("shadow"); conflicts: newest change (_u) wins.
+const SYNC = { ver: 0, shadow: {}, timer: null, busy: false, again: false, state: 'idle', last: null, off: false };
+const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id' };
+const noU = o => JSON.stringify({ ...o, _u: undefined });
+function syncLoad() {
+  try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started; } } catch (e) {}
+}
+function syncStore() { try { localStorage.setItem('mzbo:sync', JSON.stringify({ ver: SYNC.ver, shadow: SYNC.shadow, started: SYNC.started })); } catch (e) {} }
+function collect() {
+  const out = { 'settings/main': { coll: 'settings', id: 'main', rec: db.settings } };
+  Object.entries(COLL_KEYS).forEach(([coll, key]) => (db[coll] || []).forEach(r => { if (r && r[key]) out[`${coll}/${r[key]}`] = { coll, id: String(r[key]), rec: r }; }));
+  return out;
+}
+function syncBadge() {
+  const el = $('#syncHint'); if (!el) return;
+  const t = SYNC.last ? new Date(SYNC.last).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' }) : '';
+  el.innerHTML = SYNC.off ? '☁️ Cloud sync not connected' : SYNC.state === 'error' ? '<b style="color:#fbbf24">☁️ Offline · will sync</b>' : SYNC.state === 'busy' ? '☁️ Syncing…' : t ? `☁️ Synced ${t}` : '☁️ Connecting…';
+}
+// First sync on this browser: anything you changed here counts as newer than untouched defaults.
+function markFirstSync() {
+  const defSet = noU(window.MZ_DEFAULTS.settings), defSvc = {};
+  window.MZ_DEFAULTS.services.forEach(s => defSvc[s.code] = noU(s));
+  const now = Date.now();
+  Object.values(collect()).forEach(({ coll, id, rec }) => {
+    const isDefault = coll === 'settings' ? noU(rec) === defSet : coll === 'services' ? defSvc[id] === noU(rec) : false;
+    if (!rec._u) rec._u = isDefault ? 0 : now;
+  });
+  SYNC.started = true;
+}
+// Called on every local save: stamp changed records with the time of the change.
+function stampDirty() {
+  if (!SYNC.started) return;
+  const now = Date.now();
+  Object.entries(collect()).forEach(([k, { rec }]) => { if (SYNC.shadow[k] !== noU(rec)) rec._u = now; });
+}
+function stampDirtyAll() { const now = Date.now(); Object.values(collect()).forEach(({ rec }) => rec._u = now); }
+function schedulePush() { if (SYNC.off) return; clearTimeout(SYNC.timer); SYNC.timer = setTimeout(() => syncNow(), 700); }
+async function syncNow() {
+  if (SYNC.busy) { SYNC.again = true; return; }
+  SYNC.busy = true; SYNC.state = 'busy'; syncBadge();
+  try {
+    if (!SYNC.started) { markFirstSync(); localSave(); }
+    await pull();            // get others' changes first
+    await push();            // then send ours
+    SYNC.state = 'ok'; SYNC.last = Date.now();
+  } catch (e) {
+    if (e.code === 'not_configured') SYNC.off = true;
+    SYNC.state = 'error';
+  } finally {
+    SYNC.busy = false; syncStore(); syncBadge();
+    if (SYNC.again) { SYNC.again = false; setTimeout(syncNow, 50); }
+  }
+}
+async function api(method, body, q = '') {
+  const r = await fetch('api/sync' + q, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined, cache: 'no-store' });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) { const err = new Error(j.message || 'sync ' + r.status); err.code = j.error; throw err; }
+  return j;
+}
+async function push() {
+  const cur = collect(), changes = [], now = Date.now();
+  Object.entries(cur).forEach(([k, { coll, id, rec }]) => {
+    if (SYNC.shadow[k] !== noU(rec)) { if (!rec._u) rec._u = now; changes.push({ k, coll, id, data: rec, u: rec._u }); }
+  });
+  Object.keys(SYNC.shadow).forEach(k => { if (!cur[k]) { const [coll, ...rest] = k.split('/'); changes.push({ k, coll, id: rest.join('/'), deleted: true, u: now }); } });
+  if (!changes.length) return;
+  localSave();
+  for (let i = 0; i < changes.length; i += 400) {
+    const part = changes.slice(i, i + 400);
+    await api('POST', { changes: part.map(({ k, ...c }) => c) });
+    part.forEach(c => { if (c.deleted) delete SYNC.shadow[c.k]; else SYNC.shadow[c.k] = noU(c.data); });
+  }
+  await pull(); // pick up our own new version numbers (and anything else)
+}
+async function pull() {
+  let applied = 0, more = true;
+  while (more) {
+    const j = await api('GET', null, '?since=' + SYNC.ver);
+    const cur = collect();
+    for (const c of j.changes || []) {
+      const k = `${c.coll}/${c.id}`, local = cur[k];
+      const dirty = local && SYNC.shadow[k] !== noU(local.rec);
+      if (dirty && (local.rec._u || 0) > (c.u || 0)) continue; // our unsynced change is newer: keep it
+      if (c.deleted) {
+        if (c.coll === 'settings') { /* never delete settings */ }
+        else if (local) { const key = COLL_KEYS[c.coll]; db[c.coll] = db[c.coll].filter(r => String(r[key]) !== c.id); applied++; }
+        delete SYNC.shadow[k];
+      } else {
+        if (!local || noU(local.rec) !== noU(c.data)) {
+          if (c.coll === 'settings') db.settings = { ...window.MZ_DEFAULTS.settings, ...c.data };
+          else { const key = COLL_KEYS[c.coll], arr = db[c.coll] || (db[c.coll] = []), i = arr.findIndex(r => String(r[key]) === c.id); if (i >= 0) arr[i] = c.data; else arr.push(c.data); }
+          applied++;
+        }
+        SYNC.shadow[k] = noU(c.data);
+      }
+    }
+    SYNC.ver = j.ver || SYNC.ver; more = !!j.more;
+  }
+  if (applied) {
+    localSave();
+    const typing = document.activeElement && /INPUT|TEXTAREA|SELECT/.test(document.activeElement.tagName);
+    const editing = /\/(new|edit)/.test(location.hash) || !$('#modal').classList.contains('hidden') || typing;
+    if (!editing) render(); else toast('Updated from your other device');
+  }
+}
+function startSync() {
+  syncBadge(); syncNow();
+  setInterval(() => { if (!document.hidden && !SYNC.off) syncNow(); }, 10000);
+  window.addEventListener('focus', () => { if (!SYNC.off) syncNow(); });
+  document.addEventListener('visibilitychange', () => { if (!document.hidden && !SYNC.off) syncNow(); });
+  window.addEventListener('online', () => { SYNC.off = false; syncNow(); });
+}
+
 // ---------------- Start ----------------
-load(); save(); render();
+syncLoad(); load(); localSave(); render(); startSync();
 })();
