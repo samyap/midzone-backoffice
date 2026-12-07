@@ -15,7 +15,13 @@ async function guard(request, env) {
     return json({ error: 'not_logged_in', message: 'Please log in through Cloudflare Access.' }, 401);
   }
   if (!env.DB) return json({ error: 'not_configured', message: 'Cloud sync database (DB) is not connected yet.' }, 503);
-  await env.DB.exec('CREATE TABLE IF NOT EXISTS records (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT, u INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, ver INTEGER NOT NULL, PRIMARY KEY (coll, id))');
+  if (!globalThis.__mzTable) {
+    await env.DB.batch([
+      env.DB.prepare('CREATE TABLE IF NOT EXISTS records (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT, u INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, ver INTEGER NOT NULL, PRIMARY KEY (coll, id))'),
+      env.DB.prepare('CREATE INDEX IF NOT EXISTS records_ver ON records (ver)'),
+    ]);
+    globalThis.__mzTable = true;
+  }
   return null;
 }
 
