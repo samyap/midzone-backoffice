@@ -25,20 +25,29 @@ function load() {
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
 }
-// Price list upgrades: add new default services once. Services you edited stay as they are,
-// and a service you delete is not added back (codes already offered are kept in settings.svcSeen).
+// Price list upgrades.
+// v2 (Dec 2026): the whole price list was replaced by the new packages. Before that, every quotation and invoice
+// line keeps the name of its old service, so documents already sent still print the same.
+// After v2: new default services are added once; a service you delete is not added back (settings.svcSeen).
+const PRICE_LIST_VER = 2;
 function upgradeServices() {
-  // services in the first price list (before svcSeen existed): never re-add these if deleted
-  const V1 = ['WEB-01','WEB-02','WEB-03','WEB-04','WEB-05','WEB-06','MKT-01','MKT-02','MKT-03','MKT-04','MKT-05','CNT-01','CNT-02','CNT-03','CNT-04','AI-01','AI-02','AI-03','BND-01','BND-02','EXTRA'];
-  const seen = new Set(db.settings.svcSeen || [...V1, ...db.services.map(x => x.code)]);
-  let added = 0;
+  let changed = false;
+  if ((db.settings.priceListVer || 1) < PRICE_LIST_VER) {
+    const old = {}; db.services.forEach(x => old[x.code] = x.name);
+    ['quotes', 'invoices'].forEach(k => (db[k] || []).forEach(d => (d.items || []).forEach(l => { if (l.code && !l.name) l.name = old[l.code] || l.code; })));
+    db.services = clone(window.MZ_DEFAULTS.services);
+    db.settings.svcSeen = db.services.map(x => x.code).sort();
+    db.settings.priceListVer = PRICE_LIST_VER;
+    return true;
+  }
+  const seen = new Set(db.settings.svcSeen || db.services.map(x => x.code));
   window.MZ_DEFAULTS.services.forEach(d => {
-    if (!seen.has(d.code) && !db.services.some(x => x.code === d.code)) { db.services.push(clone(d)); added++; }
+    if (!seen.has(d.code) && !db.services.some(x => x.code === d.code)) { db.services.push(clone(d)); changed = true; }
     seen.add(d.code);
   });
-  const list = [...seen].sort(), changed = JSON.stringify(list) !== JSON.stringify((db.settings.svcSeen || []).slice().sort());
-  db.settings.svcSeen = list;
-  return added > 0 || changed;
+  const list = [...seen].sort();
+  if (JSON.stringify(list) !== JSON.stringify(db.settings.svcSeen || [])) { db.settings.svcSeen = list; changed = true; }
+  return changed;
 }
 function localSave() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert('Could not save in this browser: ' + e.message); }
@@ -308,7 +317,7 @@ function docEditor(kind, d, clientId) {
   $('#lines').addEventListener('input', e => {
     const tr = e.target.closest('tr'), k = e.target.dataset.k; if (!tr || !k) return;
     const l = d.items[tr.dataset.i]; l[k] = e.target.value;
-    if (k === 'code') { const s = service(l.code); if (s) { l.desc = s.desc; l.unit = s.unit; l.price = s.price; } drawLines(); } else totals();
+    if (k === 'code') { const s = service(l.code); if (s) { l.name = s.name; l.desc = s.desc; l.unit = s.unit; l.price = s.price; } else delete l.name; drawLines(); } else totals();
   });
   $('#lines').addEventListener('click', e => { const b = e.target.closest('[data-rm]'); if (b) { d.items.splice(+b.dataset.rm, 1); if (!d.items.length) d.items.push({ code: '', desc: '', qty: 1, unit: '', price: 0, disc: 0 }); drawLines(); } });
   $('#add').onclick = () => { d.items.push({ code: '', desc: '', qty: 1, unit: '', price: 0, disc: 0 }); drawLines(); };
@@ -472,7 +481,7 @@ routes.print = (type, no) => {
   const foot = `<div class="foot">${esc(s.regName)} (${esc(s.regNo)}) · ${esc(s.website)} · ${esc(s.phone)}</div>`;
   const toBlock = c => `<div class="to"><span class="muted small">BILL TO</span><br><b>${esc(c.name)}</b>${c.ssm ? ` (${esc(c.ssm)})` : ''}<br>${c.contact ? 'Attn: ' + esc(c.contact) + '<br>' : ''}${c.address ? esc(c.address) + '<br>' : ''}${[c.phone, c.email].filter(Boolean).map(esc).join(' · ')}</div>`;
   const items = d => `<table class="li"><tr><th style="width:26px">No.</th><th>Description</th><th class="c" style="width:44px">Qty</th><th style="width:60px">Unit</th><th class="r" style="width:80px">Price (RM)</th><th class="c" style="width:46px">Disc</th><th class="r" style="width:88px">Amount (RM)</th></tr>
-    ${d.items.map((l, i) => `<tr><td>${i + 1}</td><td>${l.code ? `<b>${esc((service(l.code) || {}).name || l.code)}</b><br>` : ''}${esc(l.desc)}</td><td class="c">${l.qty}</td><td>${esc(l.unit)}</td><td class="r">${rm(l.price)}</td><td class="c">${+l.disc ? l.disc + '%' : ''}</td><td class="r">${rm(lineAmt(l))}</td></tr>`).join('')}</table>`;
+    ${d.items.map((l, i) => `<tr><td>${i + 1}</td><td>${l.code ? `<b>${esc(l.name || (service(l.code) || {}).name || l.code)}</b><br>` : ''}${esc(l.desc)}</td><td class="c">${l.qty}</td><td>${esc(l.unit)}</td><td class="r">${rm(l.price)}</td><td class="c">${+l.disc ? l.disc + '%' : ''}</td><td class="r">${rm(lineAmt(l))}</td></tr>`).join('')}</table>`;
   const bar = (back, extra = '') => `<div class="bar no-print" style="max-width:210mm;margin:0 auto 14px"><a class="btn" href="${back}">← Back</a><span style="margin-right:auto"></span>${extra}<button class="btn p" onclick="window.print()">🖨️ Print / Save as PDF</button></div>`;
   const terms = () => window.MZ_PLAYBOOK.terms.map(t => fill(t, { validDays: s.quoteValidDays, fullPayLimit: rm(s.fullPayLimit), depositPct: s.depositPct, extraHourRate: s.extraHourRate }));
   const bank = `<b>${esc(s.accountName)}</b> · ${esc(s.bankName || '[bank name: set in Settings]')} · Acc. no. <b>${esc(s.accountNo || '[set in Settings]')}</b>`;
@@ -480,14 +489,15 @@ routes.print = (type, no) => {
   if (type === 'menu') {
     document.title = `${s.brand} Service Menu`;
     const CAT = {
-      Websites: ['Websites', 'Mobile-friendly websites that bring customers straight to your WhatsApp. Free hosting included.'],
+      Websites: ['Websites', 'Premium, mobile-friendly websites that bring customers straight to your WhatsApp. Free hosting included.'],
       Marketplace: ['Shopee, Lazada & TikTok Shop', 'Set up and grow your online store on the marketplaces Malaysians shop on.'],
       Content: ['Content & Social Media', 'Videos, banners and posts that keep your business visible every week.'],
-      AI: ['AI & Automation', 'Let AI answer enquiries and handle paperwork, so your team can focus on customers.'],
+      AI: ['AI & Automation', 'Monthly plans that let AI answer enquiries and handle paperwork. Minimum 3 months; AI usage included up to a fair-use limit.'],
+      'E-commerce': ['E-commerce & Social Media', 'Online store, marketplace sync, campaign designs, videos and social media.'],
       Bundles: ['Value Bundles', 'Popular combinations at a better price.'],
       Other: ['Other', ''],
     };
-    const per = u => /^(package|project|bundle|setup|add-on)$/.test(u) ? '' : `<small>/ ${esc(u)}</small>`;
+    const per = u => /^(package|project|bundle|setup|add-on|one-time)$/.test(u) ? '' : `<small>/ ${esc(u)}</small>`;
     const cats = [...new Set(db.services.map(x => x.cat))];
     const valid = addDays(today(), 90);
     $('#main').innerHTML = bar('#/services') + `<div class="doc menu">${head('SERVICE MENU')}
@@ -497,7 +507,7 @@ routes.print = (type, no) => {
       ${cats.map(cat => { const [t, d] = CAT[cat] || [cat, '']; const list = db.services.filter(x => x.cat === cat); return list.length ? `<section class="mcat"><h3>${esc(t)}</h3>${d ? `<p class="muted">${esc(d)}</p>` : ''}
         <div class="mgrid">${list.map(x => `<div class="mitem"><div class="mtop"><b>${esc(x.name)}</b><span class="mprice">RM${rm(x.price).replace(/\.00$/, '')}${per(x.unit)}</span></div><p>${esc(x.desc)}</p></div>`).join('')}</div></section>` : ''; }).join('')}
       <div class="endbox">
-      <p class="small muted">Prices in Ringgit Malaysia, valid until ${fmtD(valid)}. ${esc(s.sstNote)} Third-party costs (domain, ad spend, platform and AI usage fees) are paid by the client. Final price per written quotation.</p>
+      <p class="small muted">Prices in Ringgit Malaysia, valid until ${fmtD(valid)}. ${esc(s.sstNote)} Third-party costs (domain, SiteGiant subscription, payment gateway and marketplace fees, ad spend) are paid by the client. Monthly plans: minimum 3 months. Final price per written quotation.</p>
       <div class="mcta">Ready to start? WhatsApp <b>${esc(s.phone)}</b> · ${esc(s.email)} · ${esc(s.website)}</div></div></div>`;
     return;
   }
