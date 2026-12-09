@@ -25,6 +25,21 @@ function load() {
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
 }
+// Price list upgrades: add new default services once. Services you edited stay as they are,
+// and a service you delete is not added back (codes already offered are kept in settings.svcSeen).
+function upgradeServices() {
+  // services in the first price list (before svcSeen existed): never re-add these if deleted
+  const V1 = ['WEB-01','WEB-02','WEB-03','WEB-04','WEB-05','WEB-06','MKT-01','MKT-02','MKT-03','MKT-04','MKT-05','CNT-01','CNT-02','CNT-03','CNT-04','AI-01','AI-02','AI-03','BND-01','BND-02','EXTRA'];
+  const seen = new Set(db.settings.svcSeen || [...V1, ...db.services.map(x => x.code)]);
+  let added = 0;
+  window.MZ_DEFAULTS.services.forEach(d => {
+    if (!seen.has(d.code) && !db.services.some(x => x.code === d.code)) { db.services.push(clone(d)); added++; }
+    seen.add(d.code);
+  });
+  const list = [...seen].sort(), changed = JSON.stringify(list) !== JSON.stringify((db.settings.svcSeen || []).slice().sort());
+  db.settings.svcSeen = list;
+  return added > 0 || changed;
+}
 function localSave() {
   try { localStorage.setItem(KEY, JSON.stringify(db)); } catch (e) { alert('Could not save in this browser: ' + e.message); }
   backupHint();
@@ -382,7 +397,7 @@ routes.log = () => {
 // ---------------- Price list ----------------
 routes.services = () => {
   const cats = [...new Set(db.services.map(s => s.cat))];
-  $('#main').innerHTML = `<div class="bar"><h1>Price List</h1><button class="btn p" id="addS">+ Add service</button></div>
+  $('#main').innerHTML = `<div class="bar"><h1>Price List</h1><a class="btn" href="#/print/menu">📄 Client Service Menu (PDF)</a><button class="btn p" id="addS">+ Add service</button></div>
   <p class="muted small">★ = price already shown on midzone.lifestyle. Keep this list, your website and the Word price list the same. Changing a price here does not change old quotations.</p>
   ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}<div class="small muted">${esc(s.desc)}</div></td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
   const edit = s => {
@@ -462,6 +477,30 @@ routes.print = (type, no) => {
   const terms = () => window.MZ_PLAYBOOK.terms.map(t => fill(t, { validDays: s.quoteValidDays, fullPayLimit: rm(s.fullPayLimit), depositPct: s.depositPct, extraHourRate: s.extraHourRate }));
   const bank = `<b>${esc(s.accountName)}</b> · ${esc(s.bankName || '[bank name: set in Settings]')} · Acc. no. <b>${esc(s.accountNo || '[set in Settings]')}</b>`;
 
+  if (type === 'menu') {
+    document.title = `${s.brand} Service Menu`;
+    const CAT = {
+      Websites: ['Websites', 'Mobile-friendly websites that bring customers straight to your WhatsApp. Free hosting included.'],
+      Marketplace: ['Shopee, Lazada & TikTok Shop', 'Set up and grow your online store on the marketplaces Malaysians shop on.'],
+      Content: ['Content & Social Media', 'Videos, banners and posts that keep your business visible every week.'],
+      AI: ['AI & Automation', 'Let AI answer enquiries and handle paperwork, so your team can focus on customers.'],
+      Bundles: ['Value Bundles', 'Popular combinations at a better price.'],
+      Other: ['Other', ''],
+    };
+    const per = u => /^(package|project|bundle|setup|add-on)$/.test(u) ? '' : `<small>/ ${esc(u)}</small>`;
+    const cats = [...new Set(db.services.map(x => x.cat))];
+    const valid = addDays(today(), 90);
+    $('#main').innerHTML = bar('#/services') + `<div class="doc menu">${head('SERVICE MENU')}
+      <div class="intro"><h2>Grow your business online, with one local partner.</h2>
+      <p>Websites, online stores, content and AI tools for Malaysian small businesses. Clear prices, written quotations and support after launch.</p></div>
+      <div class="steps5"><div><b>1</b>Free consultation</div><div><b>2</b>Quotation in 1 working day</div><div><b>3</b>${s.depositPct}% deposit to start</div><div><b>4</b>Build &amp; preview, 2 revisions</div><div><b>5</b>Launch &amp; support</div></div>
+      ${cats.map(cat => { const [t, d] = CAT[cat] || [cat, '']; const list = db.services.filter(x => x.cat === cat); return list.length ? `<section class="mcat"><h3>${esc(t)}</h3>${d ? `<p class="muted">${esc(d)}</p>` : ''}
+        <div class="mgrid">${list.map(x => `<div class="mitem"><div class="mtop"><b>${esc(x.name)}</b><span class="mprice">RM${rm(x.price).replace(/\.00$/, '')}${per(x.unit)}</span></div><p>${esc(x.desc)}</p></div>`).join('')}</div></section>` : ''; }).join('')}
+      <div class="endbox">
+      <p class="small muted">Prices in Ringgit Malaysia, valid until ${fmtD(valid)}. ${esc(s.sstNote)} Third-party costs (domain, ad spend, platform and AI usage fees) are paid by the client. Final price per written quotation.</p>
+      <div class="mcta">Ready to start? WhatsApp <b>${esc(s.phone)}</b> · ${esc(s.email)} · ${esc(s.website)}</div></div></div>`;
+    return;
+  }
   if (type === 'quote') {
     const q = db.quotes.find(x => x.no === no); if (!q) return go('#/quotes'); const c = client(q.clientId), t = total(q), dep = depositFor(t);
     document.title = `${q.no} ${c.name}`;
@@ -752,5 +791,5 @@ function startSync() {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices()) save(); else localSave(); render(); startSync();
 })();

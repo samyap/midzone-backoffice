@@ -67,8 +67,30 @@ textarea{min-height:70px;resize:vertical}
 .doc .foot{position:absolute;bottom:10mm;left:15mm;right:15mm;text-align:center;font-size:9.5px;color:var(--grey);border-top:1px solid var(--line);padding-top:5px}
 .doc .rcpt td{padding:9px 8px;border-bottom:1px solid var(--line);font-size:12.5px}.doc .rcpt .k{width:34%;color:var(--grey);font-weight:600}
 .doc .stamp{display:inline-block;border:3px solid var(--green);color:var(--green);font-family:Poppins;font-weight:700;padding:4px 14px;transform:rotate(-8deg);border-radius:6px;font-size:18px}
+
+/* client service menu */
+.doc.menu .steps5{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:0 0 4px}
+.doc.menu .steps5 div{background:var(--soft);border-radius:8px;padding:7px 8px;font-size:10.5px;font-weight:600;color:var(--ink);line-height:1.3}
+.doc.menu .steps5 b{display:block;font-family:Poppins;color:var(--blue);font-size:14px}
+.doc.menu{min-height:auto;padding-bottom:14mm}
+.doc.menu .intro{margin:6px 0 16px}.doc.menu .intro h2{font-size:19px;margin:0 0 4px}.doc.menu .intro p{margin:0;color:var(--grey);font-size:12px}
+.doc.menu .mcat{margin-top:11px;break-inside:avoid-page}
+.doc.menu .mcat>p{break-after:avoid}
+.doc.menu .endbox{break-inside:avoid}
+.doc.menu .mcat h3{font-family:Poppins;font-size:15px;color:var(--blue);margin:0 0 2px;padding-bottom:4px;border-bottom:2px solid var(--teal);break-after:avoid}
+.doc.menu .mcat>p{margin:4px 0 8px;font-size:11px}
+.doc.menu .mgrid{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.doc.menu .mitem{border:1px solid var(--line);border-radius:8px;padding:6px 10px;break-inside:avoid}
+.doc.menu .mtop{display:flex;justify-content:space-between;gap:8px;align-items:baseline}
+.doc.menu .mtop b{font-size:12px;color:var(--ink)}
+.doc.menu .mprice{font-family:Poppins;font-weight:700;color:var(--ink);white-space:nowrap;font-size:12.5px}.doc.menu .mprice small{font-family:Inter;font-weight:500;color:var(--grey);font-size:10px}
+.doc.menu .mitem p{margin:3px 0 0;font-size:10.3px;color:#374151;line-height:1.4}
+.doc.menu .how ol{margin:8px 0 0;padding-left:18px;font-size:11.5px;line-height:1.7;columns:2}
+.doc.menu .mcta{margin-top:14px;background:var(--ink);color:#fff;border-radius:8px;padding:10px 14px;text-align:center;font-size:12.5px;break-inside:avoid}
 @media print{
   @page{size:A4;margin:0}
+  @page svcmenu{size:A4;margin:12mm 0}
+  .doc.menu{page:svcmenu;padding-top:0;padding-bottom:0}
   body{background:#fff}.no-print,.side{display:none!important}main{padding:0;max-width:none}
   .doc{box-shadow:none;margin:0;width:210mm;min-height:297mm}
 }
