@@ -8,7 +8,7 @@
 const json = (body, status = 200) => new Response(JSON.stringify(body), {
   status, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
 });
-const COLLS = new Set(['settings', 'services', 'clients', 'quotes', 'invoices', 'receipts', 'prospects']);
+const COLLS = new Set(['settings', 'services', 'clients', 'quotes', 'invoices', 'receipts', 'prospects', 'demoviews']);
 
 async function guard(request, env) {
   if (!request.headers.get('Cf-Access-Jwt-Assertion') && env.REQUIRE_ACCESS !== 'false') {

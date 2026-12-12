@@ -9,7 +9,7 @@ It runs the company's A-to-Z sales flow from the Company Kit:
 | Page | What it does |
 |---|---|
 | Dashboard | Money collected, outstanding, overdue invoices, quotes to follow up (Day 2/5/10), which lead source brings paying clients |
-| Find Customers | Searches Google Maps by business type + area, scores each business (no website = hot lead), saves prospects, opens WhatsApp with a ready opener (EN/BM/CN), converts a prospect into a client |
+| Find Customers | Searches Google Maps by business type + area, scores each business (no website = hot lead), saves prospects, 🤖 Demo: instant sample website + first message to copy, counts demo opens, opens WhatsApp with a ready opener (EN/BM/CN), converts a prospect into a client |
 | Clients | Client register (C-YYYY-###), lead source, status, history, one-tap WhatsApp scripts |
 | Quotations | QT-YYYY-### with items picked from the price list, auto deposit rule (50%, or 100% if ≤ RM500), print/PDF |
 | Invoices | Create from a quotation (deposit / balance / full), due dates, payment status, print/PDF |
@@ -50,6 +50,19 @@ The search runs through `functions/api/places.js` (a Cloudflare Pages Function),
 4. **Cloudflare:** Workers & Pages → `midzone-backoffice` → Settings → Variables and Secrets → add **Secret** `GOOGLE_PLACES_KEY` = the key (Production) → redeploy.
 
 Rules kept in the app: prospects never contacted are removed after 30 days (Google Maps data terms); WhatsApp only to mobile numbers, one at a time, with a STOP opt-out; "Do not contact" is never messaged again.
+
+## Demo websites (🤖 Demo in Saved prospects / client page)
+
+🤖 Demo builds a sample website for a prospect from `demo-template/bakery.html` (EN / BM / 中文, their name, address, Google rating, map, optional logo and photos), publishes it to a separate **public** demo repo on GitHub Pages, and writes the first WhatsApp message with the link. You copy the message and send it yourself from WhatsApp Business 014-655 1155. Demo buttons go to 014-655 1155. Demos are marked "sample", hidden from Google (noindex + robots.txt), and can be removed with one click (remove after 30 days if no reply).
+
+👁 Preview works right away. Publishing needs this one-time setup:
+
+1. **GitHub:** create a new repository `demo` (Public, tick **Add a README file**). Repo → Settings → Pages → *Deploy from a branch* → `main` / `(root)` → Save. Demos appear at `https://samyap.github.io/demo/<name>/`.
+2. **GitHub token:** your profile → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate. Repository access: *Only select repositories* → `samyap/demo`. Permissions → Repository → **Contents: Read and write**. Expiry: 1 year. Copy the token.
+3. **Cloudflare:** Workers & Pages → `midzone-backoffice` → Settings → Variables and Secrets → add **Secret** `GITHUB_TOKEN` = the token, and **Text** `DEMO_REPO` = `samyap/demo` (Production) → Deployments → retry the latest deployment.
+4. **Count demo opens (optional but recommended):** Zero Trust → Access → Applications → Add → Self-hosted. Domain `midzone-backoffice.pages.dev`, path `api/track` (add the same for your custom domain if you use one). Policy: action **Bypass**, include **Everyone**. Only this path becomes public; it only counts opens of demos that exist in the back office. Your own previews (links ending in `?me`) are not counted.
+
+Opens show in Saved prospects (👀 2×) and in a 🔥 list of prospects who opened their demo but haven't replied.
 
 ## Run locally
 

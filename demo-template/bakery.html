@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>__TITLE__</title>
+<meta name="description" content="__DESC__">
+<meta property="og:title" content="__TITLE__">
+<meta property="og:description" content="__DESC__">
+<meta property="og:type" content="website">
+<meta name="theme-color" content="#fbf6f1">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;0,700;1,500&family=Lato:wght@300;400;700&family=Noto+Sans+SC:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{--cream:#fbf6f1;--accent:#d6467a;--blush:color-mix(in srgb,var(--accent) 13%,#fbf6f1);--accent2:color-mix(in srgb,var(--accent) 45%,#fff);--cocoa:#4a2c28;--gold:#b58a57;--text:#5a4a46;--line:#eadfd8}
+*{box-sizing:border-box;margin:0;padding:0}
+html{scroll-behavior:smooth;overflow-x:clip}
+body{font-family:'Lato','Noto Sans SC',system-ui,sans-serif;background:var(--cream);color:var(--text);line-height:1.65}
+.serif{font-family:'Cormorant Garamond','Noto Sans SC',Georgia,serif;color:var(--cocoa);font-weight:600}
+a{color:inherit}
+img{max-width:100%;display:block}
+.wrap{width:min(1100px,92%);margin:0 auto}
+.demo-bar{background:var(--cocoa);color:#fff;font-size:13px;text-align:center;padding:8px 12px}
+.demo-bar b{color:var(--accent2)}
+header{position:sticky;top:0;z-index:20;background:rgba(251,246,241,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--line)}
+.nav{display:flex;align-items:center;justify-content:space-between;padding:12px 0;gap:12px}
+.brand{display:flex;align-items:center;gap:10px;text-decoration:none}
+.brand img,.mono{width:44px;height:44px;border-radius:50%;object-fit:cover;flex-shrink:0}
+.mono{display:grid;place-items:center;background:var(--accent);color:#fff;font-family:'Cormorant Garamond',serif;font-weight:700;font-size:20px}
+.brand span{font-family:'Cormorant Garamond','Noto Sans SC',serif;font-size:22px;font-weight:700;color:var(--cocoa);line-height:1.1}
+.links{display:flex;gap:20px;font-size:14px}.links a{text-decoration:none}.links a:hover{color:var(--accent)}
+.btn{display:inline-flex;align-items:center;gap:8px;background:var(--accent);color:#fff;text-decoration:none;padding:12px 22px;border-radius:40px;font-weight:700;font-size:15px;border:0;cursor:pointer;white-space:nowrap;box-shadow:0 6px 18px rgba(0,0,0,.12)}
+.btn.ghost{background:#fff;color:var(--cocoa);box-shadow:none;border:1px solid var(--line)}
+.btn.sm{padding:9px 16px;font-size:13px}
+.hero{padding:64px 0 48px;display:grid;grid-template-columns:1.1fr .9fr;gap:40px;align-items:center}
+.eyebrow{text-transform:uppercase;letter-spacing:3px;font-size:12px;color:var(--gold);font-weight:700}
+.hero h1{font-size:clamp(40px,6vw,66px);line-height:1.02;margin:10px 0 16px}
+.hero p{font-size:18px;max-width:520px;margin-bottom:24px}
+.hero .cta{display:flex;gap:12px;flex-wrap:wrap}
+.rating{display:inline-flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:30px;padding:6px 14px;font-size:14px;margin-bottom:18px}
+.rating b{color:var(--cocoa)}.stars{color:#f5a524;letter-spacing:1px}
+.hero-pic{aspect-ratio:4/5;border-radius:200px 200px 24px 24px;overflow:hidden;background:linear-gradient(160deg,var(--accent2),var(--blush) 60%,#fff);display:grid;place-items:center;position:relative}
+.hero-pic img{width:100%;height:100%;object-fit:cover}
+.ph{text-align:center;color:var(--cocoa);padding:20px}
+.ph .e{font-size:84px;line-height:1}.ph small{display:block;margin-top:10px;font-size:13px;opacity:.75}
+section{padding:64px 0}
+.sec-h{text-align:center;margin-bottom:36px}
+.sec-h h2{font-size:clamp(32px,4.5vw,46px);line-height:1.1}
+.sec-h p{max-width:560px;margin:8px auto 0}
+.grid{display:grid;grid-template-columns:repeat(4,1fr);gap:18px}
+.card{background:#fff;border:1px solid var(--line);border-radius:18px;overflow:hidden;transition:transform .2s}
+.card:hover{transform:translateY(-4px)}
+.card .pic{aspect-ratio:1;background:linear-gradient(150deg,var(--blush),#fff);display:grid;place-items:center;font-size:56px}
+.card .pic img{width:100%;height:100%;object-fit:cover}
+.card .body{padding:14px 16px 18px}
+.card h3{font-size:22px;margin-bottom:4px}
+.card p{font-size:14px}
+.card a{display:inline-block;margin-top:8px;font-size:13px;font-weight:700;color:var(--accent);text-decoration:none}
+.blush{background:var(--blush)}
+.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;counter-reset:s}
+.step{background:#fff;border-radius:18px;padding:26px;border:1px solid var(--line);position:relative}
+.step:before{counter-increment:s;content:counter(s);position:absolute;top:-16px;left:22px;width:34px;height:34px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700}
+.step h3{font-size:24px;margin:6px 0}
+.why{display:grid;grid-template-columns:repeat(3,1fr);gap:20px;text-align:center}
+.why div{padding:10px}.why .i{font-size:38px}.why h3{font-size:24px;margin:6px 0}
+.visit{display:grid;grid-template-columns:1fr 1.2fr;gap:28px;align-items:stretch}
+.info{background:#fff;border:1px solid var(--line);border-radius:18px;padding:28px}
+.info h3{font-size:26px;margin-bottom:12px}
+.info p{margin-bottom:12px}
+.info .lbl{font-size:12px;text-transform:uppercase;letter-spacing:2px;color:var(--gold);font-weight:700}
+.map{border-radius:18px;overflow:hidden;min-height:320px;border:1px solid var(--line)}
+.map iframe{width:100%;height:100%;min-height:320px;border:0}
+.final{text-align:center;background:var(--cocoa);color:#f3e7e1;border-radius:28px;padding:56px 24px;margin:0 auto 64px;width:min(1100px,92%)}
+.final h2{color:#fff;font-size:clamp(32px,5vw,52px);margin-bottom:10px}
+.final p{margin-bottom:22px}
+footer{text-align:center;font-size:13px;padding:24px 0 100px;border-top:1px solid var(--line)}
+.offer{position:fixed;left:50%;transform:translateX(-50%);bottom:16px;z-index:30;background:#fff;border:1px solid var(--line);border-radius:40px;padding:8px 8px 8px 18px;display:flex;align-items:center;gap:12px;box-shadow:0 10px 30px rgba(0,0,0,.15);font-size:14px;width:max-content;max-width:94vw}
+.offer b{color:var(--cocoa)}
+.fab{position:fixed;right:18px;bottom:84px;z-index:30;width:56px;height:56px;border-radius:50%;background:#25d366;display:grid;place-items:center;box-shadow:0 8px 20px rgba(0,0,0,.2)}
+.fab svg{width:30px;height:30px;fill:#fff}
+@media (max-width:900px){.grid{grid-template-columns:repeat(2,1fr)}.hero{grid-template-columns:1fr;padding-top:36px}.hero-pic{max-width:420px;margin:0 auto;width:100%}.steps,.why,.visit{grid-template-columns:1fr}.links,#navBtn{display:none}.offer{font-size:12px;padding-left:14px}.offer .btn{padding:8px 12px}.brand span{font-size:19px}}
+</style>
+</head>
+<body>
+<div class="demo-bar" id="demoBar"></div>
+<header><div class="wrap nav">
+  <a class="brand" href="#top" id="brand"></a>
+  <nav class="links" id="links"></nav>
+  <a class="btn sm" id="navBtn" target="_blank" rel="noopener"></a>
+</div></header>
+<main id="top">
+  <div class="wrap hero">
+    <div>
+      <div id="rating"></div>
+      <div class="eyebrow" id="eyebrow"></div>
+      <h1 class="serif" id="h1"></h1>
+      <p id="heroP"></p>
+      <div class="cta"><a class="btn" id="heroBtn" target="_blank" rel="noopener"></a><a class="btn ghost" href="#menu" id="heroBtn2"></a></div>
+    </div>
+    <div class="hero-pic" id="heroPic"></div>
+  </div>
+  <section class="blush" id="menu"><div class="wrap">
+    <div class="sec-h"><h2 class="serif" id="menuH"></h2><p id="menuP"></p></div>
+    <div class="grid" id="cards"></div>
+  </div></section>
+  <section id="order"><div class="wrap">
+    <div class="sec-h"><h2 class="serif" id="orderH"></h2></div>
+    <div class="steps" id="steps"></div>
+  </div></section>
+  <section class="blush"><div class="wrap">
+    <div class="sec-h"><h2 class="serif" id="whyH"></h2></div>
+    <div class="why" id="why"></div>
+  </div></section>
+  <section id="visit"><div class="wrap">
+    <div class="sec-h"><h2 class="serif" id="visitH"></h2></div>
+    <div class="visit">
+      <div class="info" id="info"></div>
+      <div class="map" id="map"></div>
+    </div>
+  </div></section>
+  <div class="final"><h2 class="serif" id="finalH"></h2><p id="finalP"></p><a class="btn" id="finalBtn" target="_blank" rel="noopener"></a></div>
+</main>
+<footer id="foot"></footer>
+<a class="fab" id="fab" target="_blank" rel="noopener" aria-label="WhatsApp"><svg viewBox="0 0 24 24"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2zm5.3 14.1c-.2.6-1.3 1.2-1.8 1.2-.5.1-1 .2-3.3-.7-2.8-1.1-4.5-3.9-4.7-4.1-.1-.2-1.1-1.5-1.1-2.8s.7-2 1-2.3c.2-.3.5-.3.7-.3h.5c.2 0 .4 0 .6.5l.8 2c.1.2.1.3 0 .5l-.3.5-.4.4c-.1.1-.3.3-.1.6.2.3.8 1.3 1.7 2.1 1.2 1 2.1 1.3 2.4 1.5.3.1.5.1.6-.1l.9-1c.2-.3.4-.2.6-.1l1.9.9c.3.1.5.2.5.3.1.2.1.7-.1 1.3z"/></svg></a>
+<div class="offer" id="offer"></div>
+<script>
+const D = /*__DEMO_DATA__*/{"slug":"sample","name":"Sweet Crumbs Bakery","category":"Bakery","address":"Jalan Cheras, Kuala Lumpur","rating":4.7,"reviews":86,"lang":"EN","wa":"60146551155","offer":"RM499"}/*__END__*/;
+const T = {
+  EN: {
+    bar: 'Demo preview for <b>{name}</b> by Midzone Lifestyle. This is a sample design, not your official website. Buttons here connect to Midzone; on your real site they go to your own WhatsApp.',
+    links: ['Menu', 'How to order', 'Visit us'], order: 'Order on WhatsApp', see: 'See our cakes',
+    eyebrow: '{cat} · {area}', h1: 'Freshly baked,<br>made with love', heroP: 'Cakes, bread and pastries baked fresh at {name}. Order on WhatsApp in a few taps, for birthdays, celebrations or just because.',
+    rating: '<b>{r}</b> on Google · {n} reviews',
+    menuH: 'Our best sellers', menuP: 'A few customer favourites. Your own photos and prices go here.',
+    items: [['🎂', 'Birthday Cakes', 'Custom message, sizes for every party.'], ['🍰', 'Cheesecakes', 'Creamy, rich and baked daily.'], ['🥐', 'Bread & Pastries', 'Fresh from the oven every morning.'], ['🎨', 'Custom Designs', 'Tell us your idea, we bake it.']],
+    ask: 'Ask on WhatsApp →', yourPhoto: 'Your photo here',
+    orderH: 'How to order', steps: [['Choose', 'Pick a cake from the menu or send us your idea.'], ['WhatsApp us', 'Tell us the date, size and message. We reply fast.'], ['Collect or deliver', 'Pick up at our shop or get it delivered.']],
+    whyH: 'Why customers love us', why: [['🌾', 'Fresh daily', 'Baked in small batches every day.'], ['💬', 'Easy ordering', 'No app needed, just WhatsApp.'], ['⭐', 'Loved locally', 'Rated by real customers on Google.']],
+    visitH: 'Visit us', addr: 'Address', hours: 'Opening hours', hoursTbc: 'Add your opening hours here', phone: 'Phone', dir: 'Get directions',
+    finalH: 'Ready for something sweet?', finalP: 'Send us a message and we will help you pick the perfect cake.',
+    foot: '© {y} {name} · Sample website designed by Midzone Lifestyle',
+    offer: 'Like this website? <b>Get it from {offer}</b>', offerBtn: 'WhatsApp Midzone',
+    waOrder: 'Hi Midzone, I am viewing the demo website for {name}. I would like to know more.',
+    waOffer: 'Hi Midzone, I saw the demo website for {name}. I am interested, please tell me more.',
+  },
+  BM: {
+    bar: 'Pratonton demo untuk <b>{name}</b> oleh Midzone Lifestyle. Ini contoh reka bentuk, bukan laman web rasmi anda. Butang di sini ke Midzone; di laman sebenar ia terus ke WhatsApp anda.',
+    links: ['Menu', 'Cara order', 'Lokasi'], order: 'Order di WhatsApp', see: 'Lihat kek kami',
+    eyebrow: '{cat} · {area}', h1: 'Segar dari ketuhar,<br>dibuat dengan kasih', heroP: 'Kek, roti dan pastri segar dari {name}. Order di WhatsApp dengan mudah, untuk hari jadi, majlis atau saja-saja.',
+    rating: '<b>{r}</b> di Google · {n} ulasan',
+    menuH: 'Paling laris', menuP: 'Pilihan kegemaran pelanggan. Gambar dan harga anda sendiri diletakkan di sini.',
+    items: [['🎂', 'Kek Hari Jadi', 'Mesej sendiri, pelbagai saiz.'], ['🍰', 'Kek Keju', 'Lembut, kaya rasa, dibakar setiap hari.'], ['🥐', 'Roti & Pastri', 'Segar setiap pagi.'], ['🎨', 'Kek Tempahan', 'Beritahu idea anda, kami bakar.']],
+    ask: 'Tanya di WhatsApp →', yourPhoto: 'Gambar anda di sini',
+    orderH: 'Cara order', steps: [['Pilih', 'Pilih kek dari menu atau hantar idea anda.'], ['WhatsApp kami', 'Beritahu tarikh, saiz dan mesej. Kami balas cepat.'], ['Ambil atau hantar', 'Ambil di kedai atau kami hantar.']],
+    whyH: 'Kenapa pelanggan suka', why: [['🌾', 'Segar setiap hari', 'Dibakar sedikit-sedikit setiap hari.'], ['💬', 'Mudah order', 'Tak perlu app, WhatsApp sahaja.'], ['⭐', 'Disukai ramai', 'Dinilai pelanggan sebenar di Google.']],
+    visitH: 'Lokasi kami', addr: 'Alamat', hours: 'Waktu operasi', hoursTbc: 'Masukkan waktu operasi anda di sini', phone: 'Telefon', dir: 'Dapatkan arah',
+    finalH: 'Teringin yang manis?', finalP: 'Hantar mesej dan kami bantu anda pilih kek yang sesuai.',
+    foot: '© {y} {name} · Contoh laman web oleh Midzone Lifestyle',
+    offer: 'Suka laman web ini? <b>Dapatkan dari {offer}</b>', offerBtn: 'WhatsApp Midzone',
+    waOrder: 'Hi Midzone, saya sedang lihat laman web demo untuk {name}. Saya nak tahu lebih lanjut.',
+    waOffer: 'Hi Midzone, saya nampak laman web demo untuk {name}. Saya berminat, boleh terangkan lagi?',
+  },
+  CN: {
+    bar: '这是 Midzone Lifestyle 为 <b>{name}</b> 制作的网站样本，并非贵店官方网站。本页按钮会联系 Midzone；正式网站的按钮会直接连到您自己的 WhatsApp。',
+    links: ['菜单', '订购方式', '门店位置'], order: 'WhatsApp 订购', see: '看看我们的蛋糕',
+    eyebrow: '{cat} · {area}', h1: '每日新鲜出炉<br>用心烘焙', heroP: '{name} 每天新鲜烘焙蛋糕、面包和糕点。生日、庆祝或犒赏自己，WhatsApp 一下就能订。',
+    rating: 'Google 评分 <b>{r}</b> · {n} 条评价',
+    menuH: '人气推荐', menuP: '顾客最爱的几款。这里会换成您自己的产品照片和价格。',
+    items: [['🎂', '生日蛋糕', '可写祝福语，多种尺寸。'], ['🍰', '芝士蛋糕', '香浓绵密，每日现烤。'], ['🥐', '面包糕点', '每天早上新鲜出炉。'], ['🎨', '定制蛋糕', '告诉我们您的想法，我们来做。']],
+    ask: 'WhatsApp 询问 →', yourPhoto: '这里放您的照片',
+    orderH: '订购方式', steps: [['选择', '从菜单挑选，或发您的想法给我们。'], ['WhatsApp 我们', '告诉我们日期、尺寸和祝福语，我们很快回复。'], ['自取或配送', '到店自取，或安排送货。']],
+    whyH: '顾客为什么喜欢我们', why: [['🌾', '每日新鲜', '每天少量现烤。'], ['💬', '订购简单', '不用下载 App，WhatsApp 就行。'], ['⭐', '口碑好评', 'Google 上真实顾客评价。']],
+    visitH: '欢迎光临', addr: '地址', hours: '营业时间', hoursTbc: '这里填写您的营业时间', phone: '电话', dir: '导航前往',
+    finalH: '想来点甜的吗？', finalP: '发个信息给我们，帮您挑最合适的蛋糕。',
+    foot: '© {y} {name} · 网站样本由 Midzone Lifestyle 设计',
+    offer: '喜欢这个网站？<b>{offer} 起就能拥有</b>', offerBtn: 'WhatsApp Midzone',
+    waOrder: '您好 Midzone，我在看 {name} 的网站样本，想了解更多。',
+    waOffer: '您好 Midzone，我看到 {name} 的网站样本，有兴趣，请介绍一下。',
+  },
+};
+(function () {
+  const L = T[D.lang] || T.EN, $ = id => document.getElementById(id);
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const area = (D.area || (D.address || '').split(',').map(s => s.trim()).filter(s => !/^\d/.test(s) && !/malaysia|kuala lumpur|selangor|wilayah/i.test(s)).pop() || 'Malaysia');
+  const v = { name: esc(D.name), cat: esc(D.category || 'Bakery'), area: esc(area), r: D.rating, n: D.reviews, y: new Date().getFullYear(), offer: esc(D.offer || 'RM499') };
+  const f = t => t.replace(/\{(\w+)\}/g, (m, k) => v[k] != null ? v[k] : m);
+  const wa = t => 'https://wa.me/' + (D.wa || '60146551155') + '?text=' + encodeURIComponent(f(t).replace(/<[^>]+>/g, ''));
+  if (D.color) document.documentElement.style.setProperty('--accent', D.color);
+  document.documentElement.lang = { EN: 'en', BM: 'ms', CN: 'zh' }[D.lang] || 'en';
+  $('demoBar').innerHTML = f(L.bar);
+  const initials = String(D.name || '?').replace(/[^\p{L}\p{N} ]/gu, '').split(/\s+/).filter(Boolean).slice(0, 2).map(w => [...w][0]).join('').toUpperCase() || '★';
+  $('brand').innerHTML = (D.logo ? `<img src="${esc(D.logo)}" alt="">` : `<div class="mono">${esc(initials)}</div>`) + `<span>${esc(D.name)}</span>`;
+  $('links').innerHTML = `<a href="#menu">${L.links[0]}</a><a href="#order">${L.links[1]}</a><a href="#visit">${L.links[2]}</a>`;
+  ['navBtn', 'heroBtn', 'finalBtn', 'fab'].forEach(id => { $(id).href = wa(L.waOrder); if (id !== 'fab') $(id).textContent = L.order; });
+  $('heroBtn2').textContent = L.see;
+  if (D.rating) $('rating').innerHTML = `<span class="rating"><span class="stars">★★★★★</span> ${f(L.rating)}</span>`;
+  $('eyebrow').innerHTML = f(L.eyebrow); $('h1').innerHTML = D.tagline ? esc(D.tagline) : f(L.h1); $('heroP').innerHTML = f(L.heroP);
+  const photos = D.photos || [];
+  $('heroPic').innerHTML = photos[0] ? `<img src="${esc(photos[0])}" alt="">` : `<div class="ph"><div class="e">🎂</div><small>${L.yourPhoto}</small></div>`;
+  $('menuH').textContent = L.menuH; $('menuP').textContent = L.menuP;
+  $('cards').innerHTML = L.items.map((it, i) => { const ph = photos[i + 1]; return `<div class="card"><div class="pic">${ph ? `<img src="${esc(ph)}" alt="">` : it[0]}</div><div class="body"><h3 class="serif">${it[1]}</h3><p>${it[2]}</p><a href="${wa(L.waOrder)}" target="_blank" rel="noopener">${L.ask}</a></div></div>`; }).join('');
+  $('orderH').textContent = L.orderH; $('steps').innerHTML = L.steps.map(s => `<div class="step"><h3 class="serif">${s[0]}</h3><p>${s[1]}</p></div>`).join('');
+  $('whyH').textContent = L.whyH; $('why').innerHTML = L.why.map(s => `<div><div class="i">${s[0]}</div><h3 class="serif">${s[1]}</h3><p>${s[2]}</p></div>`).join('');
+  $('visitH').textContent = L.visitH;
+  const q = encodeURIComponent((D.name || '') + ' ' + (D.address || ''));
+  $('info').innerHTML = `<h3 class="serif">${esc(D.name)}</h3><div class="lbl">${L.addr}</div><p>${esc(D.address || '')}</p>
+    <div class="lbl">${L.hours}</div><p>${D.hours ? esc(D.hours).replace(/\n/g, '<br>') : `<i>${L.hoursTbc}</i>`}</p>
+    ${D.phone ? `<div class="lbl">${L.phone}</div><p>${esc(D.phone)}</p>` : ''}
+    <a class="btn sm ghost" target="_blank" rel="noopener" href="${esc(D.mapsUrl || 'https://www.google.com/maps/search/?api=1&query=' + q)}">📍 ${L.dir}</a>`;
+  $('map').innerHTML = `<iframe loading="lazy" referrerpolicy="no-referrer-when-downgrade" title="map" src="https://maps.google.com/maps?q=${q}&output=embed"></iframe>`;
+  $('finalH').textContent = L.finalH; $('finalP').textContent = L.finalP;
+  $('foot').innerHTML = f(L.foot);
+  $('offer').innerHTML = `<span>${f(L.offer)}</span><a class="btn sm" target="_blank" rel="noopener" href="${wa(L.waOffer)}">${L.offerBtn}</a>`;
+  // View tracking (only for real visitors, not Midzone's own previews)
+  try {
+    const qs = new URLSearchParams(location.search);
+    if (qs.has('me')) localStorage.setItem('mz_me', '1');
+    if (D.track && !localStorage.getItem('mz_me') && !location.protocol.startsWith('blob')) {
+      fetch(D.track + '?s=' + encodeURIComponent(D.slug), { mode: 'no-cors', keepalive: true }).catch(() => {});
+    }
+  } catch (e) {}
+})();
+</script>
+</body>
+</html>

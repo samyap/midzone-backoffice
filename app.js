@@ -20,7 +20,7 @@ function load() {
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
   if (!db) db = clone(window.MZ_DEFAULTS);
   db.settings = { ...window.MZ_DEFAULTS.settings, ...(db.settings || {}) };
-  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects'].forEach(k => db[k] = db[k] || []);
+  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects', 'demoviews'].forEach(k => db[k] = db[k] || []);
   // Google Maps data rule: prospects never contacted are removed after 30 days.
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
@@ -219,8 +219,9 @@ function clientForm(c) {
 function clientView(id) {
   const c = db.clients.find(x => x.id === id); if (!c) return go('#/clients');
   const qs = db.quotes.filter(q => q.clientId === id), is = db.invoices.filter(i => i.clientId === id), rs = db.receipts.filter(r => r.clientId === id);
+  const demoRec = db.prospects.find(p => p.clientId === id) || c; // the demo lives on the Google Maps prospect when there is one
   $('#main').innerHTML = `<div class="bar"><h1>${esc(c.name)} <span class="muted small">${esc(c.id)}</span></h1>
-    <a class="btn" href="#/clients/edit/${esc(id)}">Edit</a><a class="btn p" href="#/quotes/new/${esc(id)}">+ Quotation</a></div>
+    <button class="btn" id="cDemo">🤖 Demo${demoRec.demo ? ' ✓' : ''}</button><a class="btn" href="#/clients/edit/${esc(id)}">Edit</a><a class="btn p" href="#/quotes/new/${esc(id)}">+ Quotation</a></div>
   <div class="grid2"><div class="card"><h2>Details</h2><table class="t">
     ${[['Contact', c.contact], ['WhatsApp', c.phone], ['Email', c.email], ['Address', c.address], ['SSM', c.ssm], ['Industry', c.industry], ['Source', c.source], ['Status', c.status], ['First contact', fmtD(c.created)], ['Referred by', c.referredBy], ['Links', c.links]].filter(x => x[1]).map(([k, v]) => `<tr><td class="muted" style="width:130px">${k}</td><td>${esc(v)}</td></tr>`).join('')}
   </table>${c.notes ? `<p class="copy">${esc(c.notes)}</p>` : ''}</div>
@@ -229,6 +230,8 @@ function clientView(id) {
   <div class="card"><h2>Quotations</h2>${docTable(qs, 'q')}</div>
   <div class="card"><h2>Invoices</h2>${docTable(is, 'i')}</div>
   <div class="card"><h2>Receipts</h2>${rcptTable(rs)}</div>`;
+  if (demoRec.demo?.url) $('#cDemo').insertAdjacentHTML('afterend', `<span class="small" style="align-self:center">${demoCell(demoRec)}</span>`);
+  $('#cDemo').onclick = () => demoStudio(demoRec, () => {});
 }
 function docTable(list, kind) {
   if (!list.length) return '<p class="muted">None yet.</p>';
@@ -653,17 +656,19 @@ function saveProspect(p, quiet) {
 function savedProspects() {
   const lang = S().openerLang || 'EN';
   $('#main').innerHTML = `<div class="bar"><h1>Saved prospects</h1><select id="fs" style="max-width:190px"><option value="open">Open (to work on)</option><option value="">All</option>${opts(MZ_LISTS.prospectStatus)}</select><a class="btn p" href="#/prospects">🔎 Find more</a></div>
-  <p class="small muted">Highest score first. 💬 opens WhatsApp with your opener ready and marks the prospect Contacted. Anyone who says no → "Do not contact".</p><div class="tw"><table class="t" id="tbl"></table></div>`;
+  <p class="small muted">Highest score first. 🤖 Demo makes a sample website for the business and writes the first message with the link: you copy it and send from your WhatsApp Business. 💬 opens WhatsApp with the plain opener. Anyone who says no → "Do not contact".</p><div id="hot"></div><div class="tw"><table class="t" id="tbl"></table></div>`;
   const draw = () => {
     const fs = $('#fs').value;
+    const hot = db.prospects.filter(p => demoViews(p.demo?.slug) && ['Found', 'Contacted'].includes(p.status));
+    $('#hot').innerHTML = hot.length ? `<div class="notice" style="background:#ecfdf5;border-color:#a7f3d0;color:#065f46">🔥 Opened their demo but not replied yet: ${hot.map(p => `<b>${esc(p.name)}</b> (${demoViews(p.demo.slug).count}×)`).join(', ')}. A friendly follow-up today works well.</div>` : '';
     const rows = db.prospects.filter(p => fs === 'open' ? !['Converted', 'Not interested', 'Do not contact'].includes(p.status) : (!fs || p.status === fs))
       .sort((a, b) => b.score - a.score);
     $('#tbl').innerHTML = `<tr><th class="c">Score</th><th>Business</th><th>Phone</th><th>Status</th><th>Found / contacted</th><th>Notes</th><th></th></tr>` + (rows.map(p => `<tr data-id="${esc(p.id)}">
-      <td class="c">${scorePill(p.score)}</td><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.category)} · ${esc(p.address)}</div><div class="small" style="color:var(--teal)">${esc(p.why)}</div></td>
+      <td class="c">${scorePill(p.score)}</td><td><b>${esc(p.name)}</b><div class="small muted">${esc(p.category)} · ${esc(p.address)}</div><div class="small" style="color:var(--teal)">${esc(p.why)}</div>${demoCell(p)}</td>
       <td>${esc(p.phone)}</td><td><select data-k="status" style="min-width:130px">${opts(MZ_LISTS.prospectStatus, p.status)}</select></td>
       <td class="small">${fmtD(p.found)}${p.contacted ? '<br>✉ ' + fmtD(p.contacted) : ''}</td>
       <td><input data-k="notes" value="${esc(p.notes)}" placeholder="e.g. owner Ah Meng, call after 3pm"></td>
-      <td style="white-space:nowrap">${p.status !== 'Do not contact' && waFor(p, lang) ? `<a class="btn s" target="_blank" rel="noopener" data-wa href="${waFor(p, lang)}">💬</a>` : ''}
+      <td style="white-space:nowrap">${p.status !== 'Do not contact' ? `<button class="btn s ${p.demo ? '' : 'p'}" data-demo>🤖 Demo</button> ` : ''}${p.status !== 'Do not contact' && waFor(p, lang) ? `<a class="btn s" target="_blank" rel="noopener" data-wa href="${waFor(p, lang)}">💬</a>` : ''}
         <a class="btn s" target="_blank" rel="noopener" href="${esc(p.mapsUrl)}">Map</a>
         ${p.status === 'Converted' ? `<a class="btn s" href="#/clients/view/${esc(p.clientId)}">Client</a>` : `<button class="btn s p" data-conv>→ Client</button>`}</td></tr>`).join('') || '<tr><td colspan="7" class="muted">No prospects here yet.</td></tr>');
   };
@@ -676,6 +681,7 @@ function savedProspects() {
   });
   $('#tbl').addEventListener('click', e => {
     const tr = e.target.closest('tr[data-id]'); if (!tr) return; const p = db.prospects.find(x => x.id === tr.dataset.id);
+    if (e.target.closest('[data-demo]')) return demoStudio(p, draw);
     if (e.target.closest('[data-wa]')) { if (p.status === 'Found') { p.status = 'Contacted'; p.contacted = today(); save(); setTimeout(draw, 300); } }
     if (e.target.closest('[data-conv]')) {
       const id = nextNo('C', db.clients, 'id');
@@ -685,11 +691,172 @@ function savedProspects() {
   });
 }
 
+// ---------------- Demo website + first message (AI outreach, phase 1) ----------------
+// 🤖 Demo: builds a sample website for a prospect from demo-template/bakery.html, publishes it to the
+// public demo repo on GitHub Pages (functions/api/demo.js) and writes the first WhatsApp message.
+// You copy the message and send it yourself from your WhatsApp Business (014-655 1155).
+// Opens of the demo are counted by functions/api/track.js and arrive here as db.demoviews.
+const demoViews = slug => slug && (db.demoviews || []).find(v => v.slug === slug);
+function demoSlug(name, rec) {
+  let s = String(name || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ')
+    .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
+  if (s.length < 3) s = 'demo-' + String(rec.id || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
+  const taken = new Set([...db.prospects, ...db.clients].filter(x => x !== rec && x.demo).map(x => x.demo.slug));
+  let out = s, n = 2; while (taken.has(out)) out = `${s}-${n++}`;
+  return out;
+}
+function demoArea(addr) {
+  return String(addr || '').split(',').map(s => s.trim()).filter(s => s && !/^\d/.test(s) && !/malaysia|^kuala lumpur$|selangor|wilayah|^\d{5}/i.test(s)).pop() || '';
+}
+function demoMessage(rec, lang, link) {
+  const P = window.MZ_PLAYBOOK, t = P.demoOpeners[lang] || P.demoOpeners.EN;
+  const good = +rec.rating >= 4.3 && +rec.reviews >= 10;
+  const rl = good ? { EN: ` (${rec.rating}★ from ${rec.reviews} reviews, well done!)`, BM: ` (${rec.rating}★ daripada ${rec.reviews} ulasan, tahniah!)`, CN: `（${rec.reviews} 条评价、${rec.rating}★，很厉害！）` }[lang] || '' : '';
+  return fill(t, { business: rec.name, rating: rl, link, offer: S().demoOffer || 'RM499' });
+}
+function shrinkImage(file, max, type) {
+  return new Promise((res, rej) => {
+    const img = new Image(), url = URL.createObjectURL(file);
+    img.onload = () => {
+      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
+      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+      const g = c.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
+      g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL(type, 0.82));
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read ' + file.name)); };
+    img.src = url;
+  });
+}
+let demoCfg = null;
+async function demoConfig() {
+  if (demoCfg) return demoCfg;
+  try { const r = await fetch('api/demo', { cache: 'no-store' }); demoCfg = await r.json(); } catch (e) { demoCfg = { configured: false, message: 'Demo service not reachable (works only on the Cloudflare site).' }; }
+  return demoCfg;
+}
+async function demoHtml(data) {
+  const r = await fetch('demo-template/bakery.html', { cache: 'no-store' }); if (!r.ok) throw new Error('Demo template not found.');
+  const blob = JSON.stringify(data).replace(/</g, '\\u003c');
+  return (await r.text()).replace(/\/\*__DEMO_DATA__\*\/[\s\S]*?\/\*__END__\*\//, () => blob)
+    .replaceAll('__TITLE__', esc(`${data.name} | ${data.category || 'Bakery'}`)).replaceAll('__DESC__', esc(data.name));
+}
+
+// rec = a prospect (preferred) or a client; after a change, onDone() redraws the page behind.
+function demoStudio(rec, onDone) {
+  const lang = rec.demo?.lang || S().openerLang || 'EN';
+  const files = {}; // logo / p1..p5 -> dataUrl (new uploads this session)
+  const d0 = rec.demo || {};
+  modal(`<h2>🤖 Demo website + first message</h2>
+  <p class="small muted" style="margin-top:-6px">${esc(rec.name)} · ${esc(rec.phone || 'no phone')}${rec.rating ? ` · ${rec.rating}★ (${rec.reviews})` : ''}</p>
+  <div id="dcfg"></div><div id="dmsg"></div>
+  <form id="df"><div class="form">
+    ${field('Business name (as shown)', 'name', d0.name || rec.name)}
+    ${field('Type', 'category', d0.category || rec.category || rec.industry || 'Bakery')}
+    ${sel('Language', 'lang', [['EN', 'English'], ['BM', 'Bahasa Melayu'], ['CN', '中文']], lang)}
+    ${field('Address', 'address', d0.address || rec.address, 'text', 'full')}
+    ${field('Area (shown at top)', 'area', d0.area || demoArea(rec.address))}
+    ${field('Shop phone (shown on page)', 'phone', d0.phone ?? rec.phone)}
+    <div><label>Main colour</label><input type="color" name="color" value="${esc(d0.color || '#d6467a')}" style="height:38px;padding:2px"></div>
+    ${field('Headline (optional, else automatic)', 'tagline', d0.tagline || '', 'text', 'full')}
+    ${field('Opening hours (optional)', 'hours', d0.hours || '', 'textarea', 'full')}
+    <div class="full"><label>Logo (optional: save it from their Facebook/Instagram) ${d0.logo ? '· <span class="muted">already uploaded</span>' : ''}</label><input type="file" accept="image/*" id="flogo"></div>
+    <div class="full"><label>Photos (optional, up to 5: first = big photo, next 4 = menu cards) ${d0.photos?.length ? `· <span class="muted">${d0.photos.length} already uploaded</span>` : ''}</label><input type="file" accept="image/*" multiple id="fpics"></div>
+    ${field('Demo web address name', 'slug', d0.slug || demoSlug(rec.name, rec))}
+    ${field('WhatsApp in demo buttons', 'wa', S().demoWa || '60146551155')}
+  </div>
+  <p class="small muted">Without photos the demo shows tasteful placeholders ("your photo here"). Only use photos the shop posted itself; the demo is marked as a sample and hidden from Google.</p>
+  <p style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="dprev">👁 Preview</button><button class="btn p" id="dpub">🚀 ${d0.url ? 'Update' : 'Publish'} demo</button>
+    ${d0.url ? `<button type="button" class="btn d" id="ddel">🗑 Remove demo</button>` : ''}<button type="button" class="btn" id="dclose" style="margin-left:auto">Close</button></p></form>`);
+  const form = $('#df');
+  const read = () => { const f = formData(form); f.slug = f.slug.trim().toLowerCase(); f.wa = f.wa.replace(/\D/g, ''); return f; };
+  const data = (f, forPreview) => {
+    const x = { slug: f.slug, name: f.name.trim(), category: f.category.trim(), address: f.address.trim(), area: f.area.trim(), phone: f.phone.trim(), color: f.color, tagline: f.tagline.trim(), hours: f.hours.trim(), lang: f.lang, rating: rec.rating ?? null, reviews: rec.reviews ?? 0, mapsUrl: rec.mapsUrl || '', wa: f.wa, offer: S().demoOffer || 'RM499' };
+    if (forPreview) {
+      const base = d0.url || '';
+      x.logo = files.logo || (d0.logo && base ? base + d0.logo : '');
+      const pics = ['p1', 'p2', 'p3', 'p4', 'p5'].map(k => files[k]).filter(Boolean);
+      x.photos = pics.length ? pics : (d0.photos || []).map(n => base + n);
+    }
+    return x;
+  };
+  const showMsg = () => {
+    const link = rec.demo?.url; if (!link) { $('#dmsg').innerHTML = ''; return; }
+    const msg = demoMessage(rec, read().lang, link), v = demoViews(rec.demo.slug);
+    $('#dmsg').innerHTML = `<div class="card" style="margin:0 0 14px;background:var(--soft)">
+      <p style="margin:0 0 6px"><b>Demo:</b> <a href="${esc(link)}?me" target="_blank" rel="noopener">${esc(link)}</a> ${v ? pill([`👀 opened ${v.count}×`, 'green']) : pill(['not opened yet', ''])}</p>
+      <p class="small muted" style="margin:0 0 6px">GitHub Pages needs about 1 minute after publishing before the link works. Opening it with this link (…?me) is not counted as a view.</p>
+      <label>First message (edit if you like, then copy and send from your WhatsApp Business)</label>
+      <textarea id="dtext" style="min-height:150px">${esc(rec.demo.msg && rec.demo.msgLang === read().lang ? rec.demo.msg : msg)}</textarea>
+      <p style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0"><button type="button" class="btn p" id="dcopy">📋 Copy message</button>
+      ${isMobile(rec.phone) ? `<a class="btn" id="dwa" target="_blank" rel="noopener" href="#">💬 Open their WhatsApp chat</a>` : '<span class="small muted">Shop number is not a mobile number, so WhatsApp may not work. Call or visit instead.</span>'}</p></div>`;
+    const mark = () => {
+      rec.demo.msg = $('#dtext').value; rec.demo.msgLang = read().lang; rec.demo.sentAt = rec.demo.sentAt || today();
+      if ('status' in rec && ['Found', ''].includes(rec.status || '')) { rec.status = 'Contacted'; rec.contacted = today(); }
+      save(); onDone && onDone();
+    };
+    $('#dcopy').onclick = async () => {
+      try { await navigator.clipboard.writeText($('#dtext').value); } catch (e) { $('#dtext').select(); document.execCommand('copy'); }
+      mark(); toast('Copied. Paste it in WhatsApp Business and send.');
+    };
+    if ($('#dwa')) $('#dwa').onclick = e => { e.currentTarget.href = waLink(rec.phone, $('#dtext').value); mark(); };
+  };
+  demoConfig().then(c => { if (!c.configured) $('#dcfg').innerHTML = `<div class="notice">${esc(c.message || 'Demo publishing not set up yet.')} You can still use 👁 Preview. Setup steps are in the README (section "Demo websites").</div>`; });
+  $('#dclose').onclick = closeModal;
+  $('#flogo').onchange = async e => { const f = e.target.files[0]; if (f) try { files.logo = await shrinkImage(f, 400, 'image/png'); toast('Logo ready'); } catch (err) { alert(err.message); } };
+  $('#fpics').onchange = async e => {
+    ['p1', 'p2', 'p3', 'p4', 'p5'].forEach(k => delete files[k]);
+    const list = [...e.target.files].slice(0, 5);
+    try { for (let i = 0; i < list.length; i++) files['p' + (i + 1)] = await shrinkImage(list[i], 1200, 'image/jpeg'); toast(list.length + ' photo(s) ready'); } catch (err) { alert(err.message); }
+  };
+  $('#dprev').onclick = async () => {
+    const w = window.open('', '_blank');
+    try { const html = await demoHtml(data(read(), true)); const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })); if (w) w.location = u; else location.href = u; }
+    catch (err) { if (w) w.close(); alert(err.message); }
+  };
+  form.onsubmit = async e => {
+    e.preventDefault(); const f = read();
+    if (!f.name) return alert('Business name is required.');
+    if (!/^[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]$/.test(f.slug)) return alert('Demo address name: use a-z, 0-9 and "-" only (3 to 60 characters).');
+    if ([...db.prospects, ...db.clients].some(x => x !== rec && x.demo?.slug === f.slug)) return alert('That demo address name is already used by another business.');
+    const btn = $('#dpub'); btn.disabled = true; btn.textContent = '⏳ Publishing…';
+    try {
+      const upload = Object.entries(files).map(([k, v]) => ({ name: k + (k === 'logo' ? '.png' : '.jpg'), dataUrl: v }));
+      // keep earlier uploads when nothing new was picked (they stay in the demo folder)
+      const same = d0.slug === f.slug, newLogo = upload.some(u => u.name === 'logo.png'), newPics = upload.some(u => u.name.startsWith('p'));
+      const keepLogo = same && !newLogo ? d0.logo || '' : '', keepPics = same && !newPics ? (d0.photos || []) : [];
+      const body = { slug: f.slug, data: { ...data(f, false), keepLogo, keepPhotos: keepPics }, files: upload };
+      if (d0.slug && !same) await fetch('api/demo?slug=' + encodeURIComponent(d0.slug), { method: 'DELETE' }).catch(() => {});
+      const r = await fetch('api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Publish failed (' + r.status + ').');
+      rec.demo = { ...d0, ...data(f, false), url: j.url, slug: f.slug, created: d0.created || today(), updated: today(),
+        logo: newLogo ? 'logo.png' : keepLogo,
+        photos: newPics ? upload.filter(u => u.name.startsWith('p')).map(u => u.name).sort() : keepPics };
+      S().demoWa = f.wa; save(); onDone && onDone();
+      toast('Demo published'); demoStudio(rec, onDone);
+    } catch (err) { alert(err.message); btn.disabled = false; btn.textContent = '🚀 Publish demo'; }
+  };
+  if ($('#ddel')) $('#ddel').onclick = async () => {
+    if (!confirm('Remove the demo website for ' + rec.name + '? The link will stop working.')) return;
+    try {
+      const r = await fetch('api/demo?slug=' + encodeURIComponent(d0.slug), { method: 'DELETE' }); const j = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(j.message || 'Remove failed.');
+      delete rec.demo; save(); onDone && onDone(); closeModal(); toast('Demo removed');
+    } catch (err) { alert(err.message); }
+  };
+  form.lang.onchange = showMsg;
+  showMsg();
+}
+const demoCell = p => {
+  if (!p.demo?.url) return '';
+  const v = demoViews(p.demo.slug), age = daysBetween(p.demo.created || today(), today());
+  return `<div class="small" style="margin-top:3px"><a href="${esc(p.demo.url)}?me" target="_blank" rel="noopener">🌐 demo</a> ${v ? `<b style="color:var(--green)">👀 ${v.count}× · ${fmtD(new Date(v.lastAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))}</b>` : '<span class="muted">not opened</span>'}${age >= 30 ? ' · <span style="color:var(--amber)">30+ days, remove?</span>' : ''}</div>`;
+};
+
 // ---------------- Cloud sync (Cloudflare D1) ----------------
 // Every save is pushed to /api/sync; other browsers pull changes every 10 s and on focus.
 // Records are compared with the last synced copy ("shadow"); conflicts: newest change (_u) wins.
 const SYNC = { ver: 0, shadow: {}, timer: null, busy: false, again: false, state: 'idle', last: null, off: false };
-const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id' };
+const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug' };
 const noU = o => JSON.stringify({ ...o, _u: undefined });
 function syncLoad() {
   try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started; } } catch (e) {}

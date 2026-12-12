@@ -10,6 +10,8 @@ window.MZ_DEFAULTS = {
     phone: '014-655 1155',
     email: 'midzoneonlinestore@gmail.com',
     website: 'midzone.lifestyle',
+    demoWa: '60146551155',
+    demoOffer: 'RM499',
     bankName: '',
     accountName: 'MIDZONE ONLINE STORE',
     accountNo: '',
@@ -78,6 +80,12 @@ window.MZ_PLAYBOOK = {
     EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras. I found you on Google Maps and noticed {hook}. We build simple mobile websites for small businesses, ready in 5 days from RM499, that send customers straight to your WhatsApp. Can I send you 2 examples? If not interested, just reply STOP and I won't message again 🙏",
     BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras. Saya jumpa kedai anda di Google Maps dan perasan {hookBM}. Kami bina laman web mudah untuk perniagaan kecil, siap dalam 5 hari dari RM499, terus ke WhatsApp anda. Boleh saya hantar 2 contoh? Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
     CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam。我在 Google 地图上看到您的店，发现{hookCN}。我们为小商家做简单的手机网站，5天完成，RM499起，客户可直接 WhatsApp 联系您。可以发2个例子给您看看吗？如果没兴趣，回复 STOP 我就不会再打扰 🙏",
+  },
+  // First message with the demo website link (🤖 Demo). {rating} is filled only for good Google ratings.
+  demoOpeners: {
+    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras 😊 I found your shop on Google Maps{rating} and made a free sample website for you, no strings attached:\n{link}\n\nHave a look on your phone. If you like it, I can turn it into your real website (from {offer}, ready in 5 days, orders go straight to your WhatsApp). If not interested, just reply STOP and I won't message again 🙏",
+    BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras 😊 Saya jumpa kedai anda di Google Maps{rating} dan saya buatkan contoh laman web percuma untuk anda, tiada sebarang ikatan:\n{link}\n\nCuba tengok di telefon. Kalau suka, saya boleh jadikan ia laman web sebenar anda (dari {offer}, siap dalam 5 hari, order terus ke WhatsApp anda). Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
+    CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam 😊 我在 Google 地图上看到您的店{rating}，免费帮您做了一个网站样本，没有任何附加条件：\n{link}\n\n可以用手机看看。如果喜欢，我可以帮您做成正式网站（{offer} 起，5 天完成，顾客直接 WhatsApp 您下单）。如果没兴趣，回复 STOP 我就不会再打扰 🙏",
   },
   hooks: {
     none: ['you don\'t have a website yet', 'anda belum ada laman web', '您还没有网站'],
