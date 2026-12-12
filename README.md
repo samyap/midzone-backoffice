@@ -60,14 +60,19 @@ Rules kept in the app: prospects never contacted are removed after 30 days (Goog
 | Bakery / cake / cafe | https://samyap.github.io/mugi.cakeshop/ |
 | Car workshop | https://samyap.github.io/demo-bengkel/ |
 
-It gives each prospect a link like `…/mugi.cakeshop/?d=spades-bakery-k3f9`. Opened with that link, the main demo shows **their** name, area, address, phone and logo (if you uploaded one) for that visit only, a top bar says it is a sample, and every photo has **SAMPLE** on it. The swap is done in the browser by `personalize.js` in each demo repo, which reads the prospect's details from `functions/api/public/demo.js`. The main demo pages never change. 🗑 Remove demo, and the link shows the standard demo with "this sample link has expired".
+Each prospect gets a short link like `go.midzone.lifestyle/spades-bakery-k3f9`. Opened with that link, the main demo shows **their** business name (as the logo too), area, address and phone for that visit only, a top bar says it is a sample, and every photo has **SAMPLE** on it. The swap is done in the browser by `personalize.js` in each demo repo, which reads the prospect's details from `functions/api/public/demo.js`. The main demo pages never change. 🗑 Remove demo, and the link shows the standard demo with "this sample link has expired".
 
 It also writes the first WhatsApp message with the link: copy it and send from WhatsApp Business 014-655 1155. All WhatsApp buttons in a personalised demo go to 014-655 1155, with "[Demo <business>]" at the start of the message.
 
 Opens are counted (same visitor within 30 minutes = 1; your own previews, links ending in `&me`, are not counted) and show in Saved prospects (👀 2×) and in a 🔥 list of prospects who opened their demo but haven't replied.
 
-**One-time setup:** the demo pages are public, so they need to read `api/public/…` without the login.
-Zero Trust → Access → Applications → Add → Self-hosted. Domain `midzone-backoffice.pages.dev`, path `api/public`. Policy: action **Bypass**, include **Everyone**. Only `api/public` becomes public; it only returns the demo details of businesses you made a demo for (never notes or other data). The rest of the back office stays behind the login.
+**Short links:** customers get `go.midzone.lifestyle/<code>` (e.g. `go.midzone.lifestyle/ken-fong-qfos`), not the GitHub address. `functions/_middleware.js` answers on that host only: it shows their business name in the WhatsApp link preview and forwards to the right main demo. Every other path on that host goes to midzone.lifestyle, so the back office can never be opened there. The Demo panel can switch to long GitHub links if needed.
+
+**One-time setup (short links):**
+1. Cloudflare → Workers & Pages → `midzone-backoffice` → **Custom domains** → Set up a custom domain → `go.midzone.lifestyle` → follow the DNS step it shows (a CNAME `go` → `midzone-backoffice.pages.dev`; add it at GoDaddy if your DNS is there). Wait until it shows **Active**.
+2. Make sure your Cloudflare Access application does **not** cover `go.midzone.lifestyle` (it should list only the pages.dev address and your office domain, not `*.midzone.lifestyle`).
+
+That's all: the demo pages read their details from `go.midzone.lifestyle/api/public/demo`, so no Access bypass is needed. (Fallback: they also try `midzone-backoffice.pages.dev/api/public/demo`, which works only with an Access **Bypass** policy for path `api/public`.)
 
 To add another main demo (e.g. salon): add `personalize.js` + a `window.MZ_DEMO` settings block to that demo site (copy from demo-bengkel), then add a line to `DEMO_TEMPLATES` in `app.js`.
 

@@ -703,11 +703,17 @@ const DEMO_TEMPLATES = [
 ];
 const demoTpl = key => DEMO_TEMPLATES.find(t => t[0] === key) || DEMO_TEMPLATES[0];
 const guessTpl = rec => (DEMO_TEMPLATES.find(t => t[3].test(`${rec.category || ''} ${rec.industry || ''} ${rec.name || ''}`)) || DEMO_TEMPLATES[0])[0];
-const demoLink = d => `${(S().demoTemplates || {})[d.template] || demoTpl(d.template)[2]}?d=${encodeURIComponent(d.slug)}`;
+// Long link: straight to the GitHub demo. Short link (what customers get): go.midzone.lifestyle/<code>,
+// served by functions/_middleware.js, which shows their name in the WhatsApp preview and forwards to the demo.
+const demoLongLink = d => `${(S().demoTemplates || {})[d.template] || demoTpl(d.template)[2]}?d=${encodeURIComponent(d.slug)}`;
+const demoShortBase = () => (S().demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/');
+const demoLink = d => S().demoUseShort === false ? demoLongLink(d) : demoShortBase() + d.slug;
+const meLink = d => demoLongLink(d) + '&me';
 const demoViews = slug => slug && (db.demoviews || []).find(v => v.slug === slug);
 function demoSlug(name, rec) {
   let s = String(name || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ')
-    .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/, '');
+    .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+  s = s.split('-').filter(w => w && !['the', 'and', 'of'].includes(w)).slice(0, 2).join('-').slice(0, 20).replace(/-+$/, ''); // short: first 2 words
   if (s.length < 3) s = 'demo';
   // a short random ending, so nobody can guess another business's demo link
   return `${s}-${Math.random().toString(36).slice(2, 6)}`;
@@ -721,25 +727,9 @@ function demoMessage(rec, lang, link) {
   const rl = good ? { EN: ` (${rec.rating}★ from ${rec.reviews} reviews, well done!)`, BM: ` (${rec.rating}★ daripada ${rec.reviews} ulasan, tahniah!)`, CN: `（${rec.reviews} 条评价、${rec.rating}★，很厉害！）` }[lang] || '' : '';
   return fill(t, { business: rec.name, rating: rl, link, offer: S().demoOffer || 'RM499' });
 }
-function shrinkImage(file, max) {
-  return new Promise((res, rej) => {
-    const img = new Image(), url = URL.createObjectURL(file);
-    img.onload = () => {
-      const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
-      c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
-      let out = c.toDataURL('image/webp', 0.85); if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
-      res(out);
-    };
-    img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read ' + file.name)); };
-    img.src = url;
-  });
-}
-
 // rec = a prospect (preferred) or a client; after a change, onDone() redraws the page behind.
 function demoStudio(rec, onDone) {
   const d0 = rec.demo || {}, lang = d0.lang || S().openerLang || 'EN';
-  let logo = d0.logo || '';
   modal(`<h2>🤖 Demo website + first message</h2>
   <p class="small muted" style="margin-top:-6px">${esc(rec.name)} · ${esc(rec.phone || 'no phone')}${rec.rating ? ` · ${rec.rating}★ (${rec.reviews})` : ''}</p>
   <div id="dmsg"></div>
@@ -750,9 +740,9 @@ function demoStudio(rec, onDone) {
     ${field('Area (replaces "Cheras" etc.)', 'area', d0.area ?? demoArea(rec.address))}
     ${field('Address', 'address', d0.address || rec.address, 'text', 'full')}
     ${field('Shop phone (shown on page)', 'phone', d0.phone ?? rec.phone)}
-    <div><label>Logo (optional: save it from their Facebook/Instagram)</label><input type="file" accept="image/*" id="flogo"><div id="lprev" class="small muted" style="margin-top:4px">${logo ? `<img src="${logo}" style="height:34px;vertical-align:middle"> <a href="#" id="lrm">remove</a>` : 'No logo: their name is shown as text.'}</div></div>
+    <div><label>Link in the message</label><select name="short">${opts([['1', 'Short: ' + demoShortBase().replace(/^https?:\/\//, '') + '…'], ['0', 'Long: samyap.github.io/…']], S().demoUseShort === false ? '0' : '1')}</select></div>
   </div>
-  <p class="small muted">Their link opens your main demo with their details for that visit only, and every photo says "SAMPLE". Your main demo never changes. WhatsApp buttons in the demo go to you (014-655 1155), with "[Demo ${esc(rec.name)}]" at the start of the message.</p>
+  <p class="small muted">Their business name is used as the logo. Their link opens your main demo with their details for that visit only, and every photo says "SAMPLE". Your main demo never changes. WhatsApp buttons in the demo go to you (014-655 1155), with "[Demo ${esc(rec.name)}]" at the start of the message.</p>
   <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" id="dsave">💾 ${d0.slug ? 'Save changes' : 'Create demo link'}</button>
     ${d0.slug ? `<button type="button" class="btn" id="dprev">👁 Preview</button><button type="button" class="btn d" id="ddel">🗑 Remove demo</button>` : ''}<button type="button" class="btn" id="dclose" style="margin-left:auto">Close</button></p></form>`);
   const form = $('#df');
@@ -760,7 +750,7 @@ function demoStudio(rec, onDone) {
     if (!rec.demo?.slug) { $('#dmsg').innerHTML = ''; return; }
     const link = demoLink(rec.demo), l = form.lang.value, msg = demoMessage(rec, l, link), v = demoViews(rec.demo.slug);
     $('#dmsg').innerHTML = `<div class="card" style="margin:0 0 14px;background:var(--soft)">
-      <p style="margin:0 0 6px"><b>Their demo link:</b> <a href="${esc(link)}&me" target="_blank" rel="noopener">${esc(link)}</a> ${v ? pill([`👀 opened ${v.count}×`, 'green']) : pill(['not opened yet', ''])}</p>
+      <p style="margin:0 0 6px"><b>Their demo link:</b> <a href="${esc(meLink(rec.demo))}" target="_blank" rel="noopener">${esc(link.replace(/^https:\/\//, ''))}</a> ${v ? pill([`👀 opened ${v.count}×`, 'green']) : pill(['not opened yet', ''])}</p>
       <label>First message (edit if you like, then copy and send from your WhatsApp Business)</label>
       <textarea id="dtext" style="min-height:150px">${esc(rec.demo.msg && rec.demo.msgLang === l && rec.demo.msgLink === link ? rec.demo.msg : msg)}</textarea>
       <p style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0"><button type="button" class="btn p" id="dcopy">📋 Copy message</button>
@@ -777,29 +767,27 @@ function demoStudio(rec, onDone) {
     if ($('#dwa')) $('#dwa').onclick = e => { e.currentTarget.href = waLink(rec.phone, $('#dtext').value); mark(); };
   };
   $('#dclose').onclick = closeModal;
-  const drawLogo = () => { $('#lprev').innerHTML = logo ? `<img src="${logo}" style="height:34px;vertical-align:middle"> <a href="#" id="lrm">remove</a>` : 'No logo: their name is shown as text.'; if ($('#lrm')) $('#lrm').onclick = e => { e.preventDefault(); logo = ''; drawLogo(); }; };
-  drawLogo();
-  $('#flogo').onchange = async e => { const f = e.target.files[0]; if (f) try { logo = await shrinkImage(f, 240); drawLogo(); } catch (err) { alert(err.message); } };
   form.onsubmit = async e => {
     e.preventDefault(); const f = formData(form);
     if (!f.name.trim()) return alert('Business name is required.');
-    rec.demo = { ...d0, template: f.template, lang: f.lang, name: f.name.trim(), area: f.area.trim(), address: f.address.trim(), phone: f.phone.trim(), logo,
+    rec.demo = { ...d0, template: f.template, lang: f.lang, name: f.name.trim(), area: f.area.trim(), address: f.address.trim(), phone: f.phone.trim(), logo: '',
       mapsUrl: rec.mapsUrl || '', wa: S().demoWa || '60146551155', slug: d0.slug || demoSlug(f.name, rec), created: d0.created || today(), updated: today() };
     save(); onDone && onDone(); toast(d0.slug ? 'Demo updated' : 'Demo link ready');
     syncNow(); demoStudio(rec, onDone);
   };
-  if ($('#dprev')) $('#dprev').onclick = async () => { await syncNow(); window.open(demoLink(rec.demo) + '&me', '_blank', 'noopener'); };
+  if ($('#dprev')) $('#dprev').onclick = async () => { await syncNow(); window.open(meLink(rec.demo), '_blank', 'noopener'); };
   if ($('#ddel')) $('#ddel').onclick = () => {
     if (!confirm('Remove the demo for ' + rec.name + '? Their link will stop showing their details.')) return;
     delete rec.demo; save(); onDone && onDone(); closeModal(); toast('Demo removed');
   };
   form.lang.onchange = showMsg; form.template.onchange = showMsg;
+  form.short.onchange = () => { S().demoUseShort = form.short.value === '1'; save(); showMsg(); };
   showMsg();
 }
 const demoCell = p => {
   if (!p.demo?.slug) return '';
   const v = demoViews(p.demo.slug), age = daysBetween(p.demo.created || today(), today());
-  return `<div class="small" style="margin-top:3px"><a href="${esc(demoLink(p.demo))}&me" target="_blank" rel="noopener">🌐 demo</a> ${v ? `<b style="color:var(--green)">👀 ${v.count}× · ${fmtD(new Date(v.lastAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))}</b>` : '<span class="muted">not opened</span>'}${age >= 30 ? ' · <span style="color:var(--amber)">30+ days, remove?</span>' : ''}</div>`;
+  return `<div class="small" style="margin-top:3px"><a href="${esc(meLink(p.demo))}" target="_blank" rel="noopener">🌐 demo</a> ${v ? `<b style="color:var(--green)">👀 ${v.count}× · ${fmtD(new Date(v.lastAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))}</b>` : '<span class="muted">not opened</span>'}${age >= 30 ? ' · <span style="color:var(--amber)">30+ days, remove?</span>' : ''}</div>`;
 };
 
 // ---------------- Cloud sync (Cloudflare D1) ----------------
