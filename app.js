@@ -697,12 +697,19 @@ function savedProspects() {
 // for that visit only, with "SAMPLE" on every photo (personalize.js in each demo repo reads
 // functions/api/public/demo.js). The main demo itself never changes. Remove the demo and the link stops working.
 // Then it writes the first WhatsApp message: you copy it and send from WhatsApp Business 014-655 1155.
+// Order matters for the automatic guess: the first pattern that matches the prospect's category / name wins.
 const DEMO_TEMPLATES = [
+  ['cardealer', '🚗 Car dealer / recon', 'https://samyap.github.io/mrecondealer/', /recon|dealer|used car|second.?hand car|kereta terpakai|car sale|showroom|进口车|二手车|车行/i],
+  ['tea', '🍵 Tea house / Chinese restaurant', 'https://samyap.github.io/jianen.teahouse/', /\btea\b|teahouse|tea house|\bteh\b|dim sum|chinese restaurant|茶|点心/i],
   ['bakery', '🎂 Bakery / cake / cafe', 'https://samyap.github.io/mugi.cakeshop/', /bake|bakery|cake|kek|pastry|patisserie|dessert|cafe|café|bread|roti|蛋糕|面包|饼/i],
   ['workshop', '🔧 Car workshop', 'https://samyap.github.io/demo-bengkel/', /car|auto|workshop|bengkel|motor|tyre|tire|service centre|mechanic|repair|aircond|修车|汽车/i],
+  ['accounting', '📒 Accounting / tax / payroll', 'https://samyap.github.io/ezy-innovation/', /account|audit|\btax\b|cukai|bookkeep|payroll|secretar|company formation|会计|税务|审计|秘书/i],
+  ['finance', '🏦 Financial advisor / insurance / loans', 'https://samyap.github.io/banking-financial-advisor/', /financ|insurance|insurans|takaful|\bloan|pinjaman|bank|wealth|unit trust|mortgage|理财|保险|贷款/i],
+  ['fashion', '👗 Fashion / boutique', 'https://samyap.github.io/solenne-fashion/', /fashion|boutique|butik|cloth|apparel|pakaian|baju|dress|tudung|hijab|lingerie|服装|时装|女装/i],
+  ['baby', '🍼 Baby / mum products', 'https://samyap.github.io/mmama-sharing/', /baby|bayi|mother|\bmum|mom|maternity|infant|nursery|kanak|母婴|婴儿|宝宝|童装/i],
 ];
-const demoTpl = key => DEMO_TEMPLATES.find(t => t[0] === key) || DEMO_TEMPLATES[0];
-const guessTpl = rec => (DEMO_TEMPLATES.find(t => t[3].test(`${rec.category || ''} ${rec.industry || ''} ${rec.name || ''}`)) || DEMO_TEMPLATES[0])[0];
+const demoTpl = key => DEMO_TEMPLATES.find(t => t[0] === key) || DEMO_TEMPLATES.find(t => t[0] === 'bakery');
+const guessTpl = rec => (DEMO_TEMPLATES.find(t => t[3].test(`${rec.category || ''} ${rec.industry || ''} ${rec.name || ''}`)) || demoTpl('bakery'))[0];
 // Long link: straight to the GitHub demo. Short link (what customers get): go.midzone.lifestyle/<code>,
 // served by functions/_middleware.js, which shows their name in the WhatsApp preview and forwards to the demo.
 const demoLongLink = d => `${(S().demoTemplates || {})[d.template] || demoTpl(d.template)[2]}?d=${encodeURIComponent(d.slug)}`;

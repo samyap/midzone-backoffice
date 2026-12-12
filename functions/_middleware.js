@@ -5,7 +5,9 @@
 // Every other path on that host goes to midzone.lifestyle, so the back office itself is never reachable there.
 // All other hosts (midzone-backoffice.pages.dev, office domain) pass through unchanged, behind the login.
 
-const TEMPLATES = { bakery: 'https://samyap.github.io/mugi.cakeshop/', workshop: 'https://samyap.github.io/demo-bengkel/' };
+const G = 'https://samyap.github.io/';
+const TEMPLATES = { bakery: G + 'mugi.cakeshop/', workshop: G + 'demo-bengkel/', cardealer: G + 'mrecondealer/', tea: G + 'jianen.teahouse/',
+  accounting: G + 'ezy-innovation/', finance: G + 'banking-financial-advisor/', fashion: G + 'solenne-fashion/', baby: G + 'mmama-sharing/' };
 const HOME = 'https://midzone.lifestyle/';
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
