@@ -230,7 +230,7 @@ function clientView(id) {
   <div class="card"><h2>Quotations</h2>${docTable(qs, 'q')}</div>
   <div class="card"><h2>Invoices</h2>${docTable(is, 'i')}</div>
   <div class="card"><h2>Receipts</h2>${rcptTable(rs)}</div>`;
-  if (demoRec.demo?.url) $('#cDemo').insertAdjacentHTML('afterend', `<span class="small" style="align-self:center">${demoCell(demoRec)}</span>`);
+  if (demoRec.demo?.slug) $('#cDemo').insertAdjacentHTML('afterend', `<span class="small" style="align-self:center">${demoCell(demoRec)}</span>`);
   $('#cDemo').onclick = () => demoStudio(demoRec, () => {});
 }
 function docTable(list, kind) {
@@ -692,18 +692,25 @@ function savedProspects() {
 }
 
 // ---------------- Demo website + first message (AI outreach, phase 1) ----------------
-// 🤖 Demo: builds a sample website for a prospect from demo-template/bakery.html, publishes it to the
-// public demo repo on GitHub Pages (functions/api/demo.js) and writes the first WhatsApp message.
-// You copy the message and send it yourself from your WhatsApp Business (014-655 1155).
-// Opens of the demo are counted by functions/api/track.js and arrive here as db.demoviews.
+// 🤖 Demo: picks the main demo on GitHub (bakery → mugi.cakeshop, workshop → demo-bengkel) and gives a link
+// with ?d=<code>. Opened with that link, the main demo shows THIS business's name, area, address, phone and logo
+// for that visit only, with "SAMPLE" on every photo (personalize.js in each demo repo reads
+// functions/api/public/demo.js). The main demo itself never changes. Remove the demo and the link stops working.
+// Then it writes the first WhatsApp message: you copy it and send from WhatsApp Business 014-655 1155.
+const DEMO_TEMPLATES = [
+  ['bakery', '🎂 Bakery / cake / cafe', 'https://samyap.github.io/mugi.cakeshop/', /bake|bakery|cake|kek|pastry|patisserie|dessert|cafe|café|bread|roti|蛋糕|面包|饼/i],
+  ['workshop', '🔧 Car workshop', 'https://samyap.github.io/demo-bengkel/', /car|auto|workshop|bengkel|motor|tyre|tire|service centre|mechanic|repair|aircond|修车|汽车/i],
+];
+const demoTpl = key => DEMO_TEMPLATES.find(t => t[0] === key) || DEMO_TEMPLATES[0];
+const guessTpl = rec => (DEMO_TEMPLATES.find(t => t[3].test(`${rec.category || ''} ${rec.industry || ''} ${rec.name || ''}`)) || DEMO_TEMPLATES[0])[0];
+const demoLink = d => `${(S().demoTemplates || {})[d.template] || demoTpl(d.template)[2]}?d=${encodeURIComponent(d.slug)}`;
 const demoViews = slug => slug && (db.demoviews || []).find(v => v.slug === slug);
 function demoSlug(name, rec) {
   let s = String(name || '').normalize('NFKD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/&/g, ' and ')
-    .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 40).replace(/-+$/, '');
-  if (s.length < 3) s = 'demo-' + String(rec.id || '').toLowerCase().replace(/[^a-z0-9]+/g, '-');
-  const taken = new Set([...db.prospects, ...db.clients].filter(x => x !== rec && x.demo).map(x => x.demo.slug));
-  let out = s, n = 2; while (taken.has(out)) out = `${s}-${n++}`;
-  return out;
+    .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 36).replace(/-+$/, '');
+  if (s.length < 3) s = 'demo';
+  // a short random ending, so nobody can guess another business's demo link
+  return `${s}-${Math.random().toString(36).slice(2, 6)}`;
 }
 function demoArea(addr) {
   return String(addr || '').split(',').map(s => s.trim()).filter(s => s && !/^\d/.test(s) && !/malaysia|^kuala lumpur$|selangor|wilayah|^\d{5}/i.test(s)).pop() || '';
@@ -714,83 +721,53 @@ function demoMessage(rec, lang, link) {
   const rl = good ? { EN: ` (${rec.rating}★ from ${rec.reviews} reviews, well done!)`, BM: ` (${rec.rating}★ daripada ${rec.reviews} ulasan, tahniah!)`, CN: `（${rec.reviews} 条评价、${rec.rating}★，很厉害！）` }[lang] || '' : '';
   return fill(t, { business: rec.name, rating: rl, link, offer: S().demoOffer || 'RM499' });
 }
-function shrinkImage(file, max, type) {
+function shrinkImage(file, max) {
   return new Promise((res, rej) => {
     const img = new Image(), url = URL.createObjectURL(file);
     img.onload = () => {
       const k = Math.min(1, max / Math.max(img.width, img.height)), c = document.createElement('canvas');
       c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
-      const g = c.getContext('2d'); if (type === 'image/jpeg') { g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height); }
-      g.drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url); res(c.toDataURL(type, 0.82));
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height); URL.revokeObjectURL(url);
+      let out = c.toDataURL('image/webp', 0.85); if (!out.startsWith('data:image/webp')) out = c.toDataURL('image/png');
+      res(out);
     };
     img.onerror = () => { URL.revokeObjectURL(url); rej(new Error('Could not read ' + file.name)); };
     img.src = url;
   });
 }
-let demoCfg = null;
-async function demoConfig() {
-  if (demoCfg) return demoCfg;
-  try { const r = await fetch('api/demo', { cache: 'no-store' }); demoCfg = await r.json(); } catch (e) { demoCfg = { configured: false, message: 'Demo service not reachable (works only on the Cloudflare site).' }; }
-  return demoCfg;
-}
-async function demoHtml(data) {
-  const r = await fetch('demo-template/bakery.html', { cache: 'no-store' }); if (!r.ok) throw new Error('Demo template not found.');
-  const blob = JSON.stringify(data).replace(/</g, '\\u003c');
-  return (await r.text()).replace(/\/\*__DEMO_DATA__\*\/[\s\S]*?\/\*__END__\*\//, () => blob)
-    .replaceAll('__TITLE__', esc(`${data.name} | ${data.category || 'Bakery'}`)).replaceAll('__DESC__', esc(data.name));
-}
 
 // rec = a prospect (preferred) or a client; after a change, onDone() redraws the page behind.
 function demoStudio(rec, onDone) {
-  const lang = rec.demo?.lang || S().openerLang || 'EN';
-  const files = {}; // logo / p1..p5 -> dataUrl (new uploads this session)
-  const d0 = rec.demo || {};
+  const d0 = rec.demo || {}, lang = d0.lang || S().openerLang || 'EN';
+  let logo = d0.logo || '';
   modal(`<h2>🤖 Demo website + first message</h2>
   <p class="small muted" style="margin-top:-6px">${esc(rec.name)} · ${esc(rec.phone || 'no phone')}${rec.rating ? ` · ${rec.rating}★ (${rec.reviews})` : ''}</p>
-  <div id="dcfg"></div><div id="dmsg"></div>
+  <div id="dmsg"></div>
   <form id="df"><div class="form">
-    ${field('Business name (as shown)', 'name', d0.name || rec.name)}
-    ${field('Type', 'category', d0.category || rec.category || rec.industry || 'Bakery')}
+    ${sel('Main demo to use', 'template', DEMO_TEMPLATES.map(t => [t[0], t[1]]), d0.template || guessTpl(rec))}
     ${sel('Language', 'lang', [['EN', 'English'], ['BM', 'Bahasa Melayu'], ['CN', '中文']], lang)}
+    ${field('Business name (as shown)', 'name', d0.name || rec.name)}
+    ${field('Area (replaces "Cheras" etc.)', 'area', d0.area ?? demoArea(rec.address))}
     ${field('Address', 'address', d0.address || rec.address, 'text', 'full')}
-    ${field('Area (shown at top)', 'area', d0.area || demoArea(rec.address))}
     ${field('Shop phone (shown on page)', 'phone', d0.phone ?? rec.phone)}
-    <div><label>Main colour</label><input type="color" name="color" value="${esc(d0.color || '#d6467a')}" style="height:38px;padding:2px"></div>
-    ${field('Headline (optional, else automatic)', 'tagline', d0.tagline || '', 'text', 'full')}
-    ${field('Opening hours (optional)', 'hours', d0.hours || '', 'textarea', 'full')}
-    <div class="full"><label>Logo (optional: save it from their Facebook/Instagram) ${d0.logo ? '· <span class="muted">already uploaded</span>' : ''}</label><input type="file" accept="image/*" id="flogo"></div>
-    <div class="full"><label>Photos (optional, up to 5: first = big photo, next 4 = menu cards) ${d0.photos?.length ? `· <span class="muted">${d0.photos.length} already uploaded</span>` : ''}</label><input type="file" accept="image/*" multiple id="fpics"></div>
-    ${field('Demo web address name', 'slug', d0.slug || demoSlug(rec.name, rec))}
-    ${field('WhatsApp in demo buttons', 'wa', S().demoWa || '60146551155')}
+    <div><label>Logo (optional: save it from their Facebook/Instagram)</label><input type="file" accept="image/*" id="flogo"><div id="lprev" class="small muted" style="margin-top:4px">${logo ? `<img src="${logo}" style="height:34px;vertical-align:middle"> <a href="#" id="lrm">remove</a>` : 'No logo: their name is shown as text.'}</div></div>
   </div>
-  <p class="small muted">Without photos the demo shows tasteful placeholders ("your photo here"). Only use photos the shop posted itself; the demo is marked as a sample and hidden from Google.</p>
-  <p style="display:flex;gap:8px;flex-wrap:wrap"><button type="button" class="btn" id="dprev">👁 Preview</button><button class="btn p" id="dpub">🚀 ${d0.url ? 'Update' : 'Publish'} demo</button>
-    ${d0.url ? `<button type="button" class="btn d" id="ddel">🗑 Remove demo</button>` : ''}<button type="button" class="btn" id="dclose" style="margin-left:auto">Close</button></p></form>`);
+  <p class="small muted">Their link opens your main demo with their details for that visit only, and every photo says "SAMPLE". Your main demo never changes. WhatsApp buttons in the demo go to you (014-655 1155), with "[Demo ${esc(rec.name)}]" at the start of the message.</p>
+  <p style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn p" id="dsave">💾 ${d0.slug ? 'Save changes' : 'Create demo link'}</button>
+    ${d0.slug ? `<button type="button" class="btn" id="dprev">👁 Preview</button><button type="button" class="btn d" id="ddel">🗑 Remove demo</button>` : ''}<button type="button" class="btn" id="dclose" style="margin-left:auto">Close</button></p></form>`);
   const form = $('#df');
-  const read = () => { const f = formData(form); f.slug = f.slug.trim().toLowerCase(); f.wa = f.wa.replace(/\D/g, ''); return f; };
-  const data = (f, forPreview) => {
-    const x = { slug: f.slug, name: f.name.trim(), category: f.category.trim(), address: f.address.trim(), area: f.area.trim(), phone: f.phone.trim(), color: f.color, tagline: f.tagline.trim(), hours: f.hours.trim(), lang: f.lang, rating: rec.rating ?? null, reviews: rec.reviews ?? 0, mapsUrl: rec.mapsUrl || '', wa: f.wa, offer: S().demoOffer || 'RM499' };
-    if (forPreview) {
-      const base = d0.url || '';
-      x.logo = files.logo || (d0.logo && base ? base + d0.logo : '');
-      const pics = ['p1', 'p2', 'p3', 'p4', 'p5'].map(k => files[k]).filter(Boolean);
-      x.photos = pics.length ? pics : (d0.photos || []).map(n => base + n);
-    }
-    return x;
-  };
   const showMsg = () => {
-    const link = rec.demo?.url; if (!link) { $('#dmsg').innerHTML = ''; return; }
-    const msg = demoMessage(rec, read().lang, link), v = demoViews(rec.demo.slug);
+    if (!rec.demo?.slug) { $('#dmsg').innerHTML = ''; return; }
+    const link = demoLink(rec.demo), l = form.lang.value, msg = demoMessage(rec, l, link), v = demoViews(rec.demo.slug);
     $('#dmsg').innerHTML = `<div class="card" style="margin:0 0 14px;background:var(--soft)">
-      <p style="margin:0 0 6px"><b>Demo:</b> <a href="${esc(link)}?me" target="_blank" rel="noopener">${esc(link)}</a> ${v ? pill([`👀 opened ${v.count}×`, 'green']) : pill(['not opened yet', ''])}</p>
-      <p class="small muted" style="margin:0 0 6px">GitHub Pages needs about 1 minute after publishing before the link works. Opening it with this link (…?me) is not counted as a view.</p>
+      <p style="margin:0 0 6px"><b>Their demo link:</b> <a href="${esc(link)}&me" target="_blank" rel="noopener">${esc(link)}</a> ${v ? pill([`👀 opened ${v.count}×`, 'green']) : pill(['not opened yet', ''])}</p>
       <label>First message (edit if you like, then copy and send from your WhatsApp Business)</label>
-      <textarea id="dtext" style="min-height:150px">${esc(rec.demo.msg && rec.demo.msgLang === read().lang ? rec.demo.msg : msg)}</textarea>
+      <textarea id="dtext" style="min-height:150px">${esc(rec.demo.msg && rec.demo.msgLang === l && rec.demo.msgLink === link ? rec.demo.msg : msg)}</textarea>
       <p style="display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 0"><button type="button" class="btn p" id="dcopy">📋 Copy message</button>
       ${isMobile(rec.phone) ? `<a class="btn" id="dwa" target="_blank" rel="noopener" href="#">💬 Open their WhatsApp chat</a>` : '<span class="small muted">Shop number is not a mobile number, so WhatsApp may not work. Call or visit instead.</span>'}</p></div>`;
     const mark = () => {
-      rec.demo.msg = $('#dtext').value; rec.demo.msgLang = read().lang; rec.demo.sentAt = rec.demo.sentAt || today();
-      if ('status' in rec && ['Found', ''].includes(rec.status || '')) { rec.status = 'Contacted'; rec.contacted = today(); }
+      Object.assign(rec.demo, { msg: $('#dtext').value, msgLang: l, msgLink: link, sentAt: rec.demo.sentAt || today() });
+      if ((rec.status || '') === 'Found') { rec.status = 'Contacted'; rec.contacted = today(); }
       save(); onDone && onDone();
     };
     $('#dcopy').onclick = async () => {
@@ -799,57 +776,30 @@ function demoStudio(rec, onDone) {
     };
     if ($('#dwa')) $('#dwa').onclick = e => { e.currentTarget.href = waLink(rec.phone, $('#dtext').value); mark(); };
   };
-  demoConfig().then(c => { if (!c.configured) $('#dcfg').innerHTML = `<div class="notice">${esc(c.message || 'Demo publishing not set up yet.')} You can still use 👁 Preview. Setup steps are in the README (section "Demo websites").</div>`; });
   $('#dclose').onclick = closeModal;
-  $('#flogo').onchange = async e => { const f = e.target.files[0]; if (f) try { files.logo = await shrinkImage(f, 400, 'image/png'); toast('Logo ready'); } catch (err) { alert(err.message); } };
-  $('#fpics').onchange = async e => {
-    ['p1', 'p2', 'p3', 'p4', 'p5'].forEach(k => delete files[k]);
-    const list = [...e.target.files].slice(0, 5);
-    try { for (let i = 0; i < list.length; i++) files['p' + (i + 1)] = await shrinkImage(list[i], 1200, 'image/jpeg'); toast(list.length + ' photo(s) ready'); } catch (err) { alert(err.message); }
-  };
-  $('#dprev').onclick = async () => {
-    const w = window.open('', '_blank');
-    try { const html = await demoHtml(data(read(), true)); const u = URL.createObjectURL(new Blob([html], { type: 'text/html' })); if (w) w.location = u; else location.href = u; }
-    catch (err) { if (w) w.close(); alert(err.message); }
-  };
+  const drawLogo = () => { $('#lprev').innerHTML = logo ? `<img src="${logo}" style="height:34px;vertical-align:middle"> <a href="#" id="lrm">remove</a>` : 'No logo: their name is shown as text.'; if ($('#lrm')) $('#lrm').onclick = e => { e.preventDefault(); logo = ''; drawLogo(); }; };
+  drawLogo();
+  $('#flogo').onchange = async e => { const f = e.target.files[0]; if (f) try { logo = await shrinkImage(f, 240); drawLogo(); } catch (err) { alert(err.message); } };
   form.onsubmit = async e => {
-    e.preventDefault(); const f = read();
-    if (!f.name) return alert('Business name is required.');
-    if (!/^[a-z0-9](?:[a-z0-9-]{1,58})[a-z0-9]$/.test(f.slug)) return alert('Demo address name: use a-z, 0-9 and "-" only (3 to 60 characters).');
-    if ([...db.prospects, ...db.clients].some(x => x !== rec && x.demo?.slug === f.slug)) return alert('That demo address name is already used by another business.');
-    const btn = $('#dpub'); btn.disabled = true; btn.textContent = '⏳ Publishing…';
-    try {
-      const upload = Object.entries(files).map(([k, v]) => ({ name: k + (k === 'logo' ? '.png' : '.jpg'), dataUrl: v }));
-      // keep earlier uploads when nothing new was picked (they stay in the demo folder)
-      const same = d0.slug === f.slug, newLogo = upload.some(u => u.name === 'logo.png'), newPics = upload.some(u => u.name.startsWith('p'));
-      const keepLogo = same && !newLogo ? d0.logo || '' : '', keepPics = same && !newPics ? (d0.photos || []) : [];
-      const body = { slug: f.slug, data: { ...data(f, false), keepLogo, keepPhotos: keepPics }, files: upload };
-      if (d0.slug && !same) await fetch('api/demo?slug=' + encodeURIComponent(d0.slug), { method: 'DELETE' }).catch(() => {});
-      const r = await fetch('api/demo', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
-      const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.message || 'Publish failed (' + r.status + ').');
-      rec.demo = { ...d0, ...data(f, false), url: j.url, slug: f.slug, created: d0.created || today(), updated: today(),
-        logo: newLogo ? 'logo.png' : keepLogo,
-        photos: newPics ? upload.filter(u => u.name.startsWith('p')).map(u => u.name).sort() : keepPics };
-      S().demoWa = f.wa; save(); onDone && onDone();
-      toast('Demo published'); demoStudio(rec, onDone);
-    } catch (err) { alert(err.message); btn.disabled = false; btn.textContent = '🚀 Publish demo'; }
+    e.preventDefault(); const f = formData(form);
+    if (!f.name.trim()) return alert('Business name is required.');
+    rec.demo = { ...d0, template: f.template, lang: f.lang, name: f.name.trim(), area: f.area.trim(), address: f.address.trim(), phone: f.phone.trim(), logo,
+      mapsUrl: rec.mapsUrl || '', wa: S().demoWa || '60146551155', slug: d0.slug || demoSlug(f.name, rec), created: d0.created || today(), updated: today() };
+    save(); onDone && onDone(); toast(d0.slug ? 'Demo updated' : 'Demo link ready');
+    syncNow(); demoStudio(rec, onDone);
   };
-  if ($('#ddel')) $('#ddel').onclick = async () => {
-    if (!confirm('Remove the demo website for ' + rec.name + '? The link will stop working.')) return;
-    try {
-      const r = await fetch('api/demo?slug=' + encodeURIComponent(d0.slug), { method: 'DELETE' }); const j = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(j.message || 'Remove failed.');
-      delete rec.demo; save(); onDone && onDone(); closeModal(); toast('Demo removed');
-    } catch (err) { alert(err.message); }
+  if ($('#dprev')) $('#dprev').onclick = async () => { await syncNow(); window.open(demoLink(rec.demo) + '&me', '_blank', 'noopener'); };
+  if ($('#ddel')) $('#ddel').onclick = () => {
+    if (!confirm('Remove the demo for ' + rec.name + '? Their link will stop showing their details.')) return;
+    delete rec.demo; save(); onDone && onDone(); closeModal(); toast('Demo removed');
   };
-  form.lang.onchange = showMsg;
+  form.lang.onchange = showMsg; form.template.onchange = showMsg;
   showMsg();
 }
 const demoCell = p => {
-  if (!p.demo?.url) return '';
+  if (!p.demo?.slug) return '';
   const v = demoViews(p.demo.slug), age = daysBetween(p.demo.created || today(), today());
-  return `<div class="small" style="margin-top:3px"><a href="${esc(p.demo.url)}?me" target="_blank" rel="noopener">🌐 demo</a> ${v ? `<b style="color:var(--green)">👀 ${v.count}× · ${fmtD(new Date(v.lastAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))}</b>` : '<span class="muted">not opened</span>'}${age >= 30 ? ' · <span style="color:var(--amber)">30+ days, remove?</span>' : ''}</div>`;
+  return `<div class="small" style="margin-top:3px"><a href="${esc(demoLink(p.demo))}&me" target="_blank" rel="noopener">🌐 demo</a> ${v ? `<b style="color:var(--green)">👀 ${v.count}× · ${fmtD(new Date(v.lastAt - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 10))}</b>` : '<span class="muted">not opened</span>'}${age >= 30 ? ' · <span style="color:var(--amber)">30+ days, remove?</span>' : ''}</div>`;
 };
 
 // ---------------- Cloud sync (Cloudflare D1) ----------------

@@ -9,7 +9,7 @@ It runs the company's A-to-Z sales flow from the Company Kit:
 | Page | What it does |
 |---|---|
 | Dashboard | Money collected, outstanding, overdue invoices, quotes to follow up (Day 2/5/10), which lead source brings paying clients |
-| Find Customers | Searches Google Maps by business type + area, scores each business (no website = hot lead), saves prospects, 🤖 Demo: instant sample website + first message to copy, counts demo opens, opens WhatsApp with a ready opener (EN/BM/CN), converts a prospect into a client |
+| Find Customers | Searches Google Maps by business type + area, scores each business (no website = hot lead), saves prospects, 🤖 Demo: personalised link to the main demo (Mugi / bengkel) + first message to copy, counts demo opens, opens WhatsApp with a ready opener (EN/BM/CN), converts a prospect into a client |
 | Clients | Client register (C-YYYY-###), lead source, status, history, one-tap WhatsApp scripts |
 | Quotations | QT-YYYY-### with items picked from the price list, auto deposit rule (50%, or 100% if ≤ RM500), print/PDF |
 | Invoices | Create from a quotation (deposit / balance / full), due dates, payment status, print/PDF |
@@ -53,16 +53,23 @@ Rules kept in the app: prospects never contacted are removed after 30 days (Goog
 
 ## Demo websites (🤖 Demo in Saved prospects / client page)
 
-🤖 Demo builds a sample website for a prospect from `demo-template/bakery.html` (EN / BM / 中文, their name, address, Google rating, map, optional logo and photos), publishes it to a separate **public** demo repo on GitHub Pages, and writes the first WhatsApp message with the link. You copy the message and send it yourself from WhatsApp Business 014-655 1155. Demo buttons go to 014-655 1155. Demos are marked "sample", hidden from Google (noindex + robots.txt), and can be removed with one click (remove after 30 days if no reply).
+🤖 Demo uses your **main demos on GitHub**, it does not build new sites:
 
-👁 Preview works right away. Publishing needs this one-time setup:
+| Business type | Main demo |
+|---|---|
+| Bakery / cake / cafe | https://samyap.github.io/mugi.cakeshop/ |
+| Car workshop | https://samyap.github.io/demo-bengkel/ |
 
-1. **GitHub:** create a new repository `demo` (Public, tick **Add a README file**). Repo → Settings → Pages → *Deploy from a branch* → `main` / `(root)` → Save. Demos appear at `https://samyap.github.io/demo/<name>/`.
-2. **GitHub token:** your profile → Settings → Developer settings → Personal access tokens → **Fine-grained tokens** → Generate. Repository access: *Only select repositories* → `samyap/demo`. Permissions → Repository → **Contents: Read and write**. Expiry: 1 year. Copy the token.
-3. **Cloudflare:** Workers & Pages → `midzone-backoffice` → Settings → Variables and Secrets → add **Secret** `GITHUB_TOKEN` = the token, and **Text** `DEMO_REPO` = `samyap/demo` (Production) → Deployments → retry the latest deployment.
-4. **Count demo opens (optional but recommended):** Zero Trust → Access → Applications → Add → Self-hosted. Domain `midzone-backoffice.pages.dev`, path `api/track` (add the same for your custom domain if you use one). Policy: action **Bypass**, include **Everyone**. Only this path becomes public; it only counts opens of demos that exist in the back office. Your own previews (links ending in `?me`) are not counted.
+It gives each prospect a link like `…/mugi.cakeshop/?d=spades-bakery-k3f9`. Opened with that link, the main demo shows **their** name, area, address, phone and logo (if you uploaded one) for that visit only, a top bar says it is a sample, and every photo has **SAMPLE** on it. The swap is done in the browser by `personalize.js` in each demo repo, which reads the prospect's details from `functions/api/public/demo.js`. The main demo pages never change. 🗑 Remove demo, and the link shows the standard demo with "this sample link has expired".
 
-Opens show in Saved prospects (👀 2×) and in a 🔥 list of prospects who opened their demo but haven't replied.
+It also writes the first WhatsApp message with the link: copy it and send from WhatsApp Business 014-655 1155. All WhatsApp buttons in a personalised demo go to 014-655 1155, with "[Demo <business>]" at the start of the message.
+
+Opens are counted (same visitor within 30 minutes = 1; your own previews, links ending in `&me`, are not counted) and show in Saved prospects (👀 2×) and in a 🔥 list of prospects who opened their demo but haven't replied.
+
+**One-time setup:** the demo pages are public, so they need to read `api/public/…` without the login.
+Zero Trust → Access → Applications → Add → Self-hosted. Domain `midzone-backoffice.pages.dev`, path `api/public`. Policy: action **Bypass**, include **Everyone**. Only `api/public` becomes public; it only returns the demo details of businesses you made a demo for (never notes or other data). The rest of the back office stays behind the login.
+
+To add another main demo (e.g. salon): add `personalize.js` + a `window.MZ_DEMO` settings block to that demo site (copy from demo-bengkel), then add a line to `DEMO_TEMPLATES` in `app.js`.
 
 ## Run locally
 
