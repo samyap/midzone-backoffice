@@ -52,6 +52,12 @@ function upgradePriceList3() {                                               // 
   db.settings.waTests = [...(db.settings.waTests || []), ...nt.filter(q => !(db.settings.waTests || []).includes(q))];
   db.settings.priceVer3 = 1; return true;
 }
+function upgradePriceList3d() {                                              // WEB-05: max 50 products, client back office, ~30 days
+  if ((db.settings.priceVer3 || 0) >= 4) return false;
+  const w5 = db.services.find(x => x.code === 'WEB-05'), d = window.MZ_DEFAULTS.services.find(x => x.code === 'WEB-05');
+  if (w5) Object.assign(w5, { desc: d.desc, excl: d.excl });
+  db.settings.priceVer3 = 4; return true;
+}
 function upgradePriceList3c() {                                              // ECM-01 = SiteGiant ERP Value Plus + App, RM4,998 / 2 years; WEB-05 not offered for now
   if ((db.settings.priceVer3 || 0) >= 3) return false;
   const def = c => clone(window.MZ_DEFAULTS.services.find(x => x.code === c)), find = c => db.services.find(x => x.code === c);
@@ -1142,5 +1148,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
 })();
