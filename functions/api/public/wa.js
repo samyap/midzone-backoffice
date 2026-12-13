@@ -232,9 +232,17 @@ export async function onRequestGet({ request, env }) {
 export async function onRequestPost(ctx) {
   const { request, env } = ctx;
   const raw = await request.text();
-  if (!(await validSignature(raw, request.headers.get('x-hub-signature-256'), env.WA_APP_SECRET))) return new Response('Bad signature', { status: 401 });
-  if (!env.DB) return new Response('ok');
-  let body; try { body = JSON.parse(raw); } catch (e) { return new Response('ok'); }
+  const sigOk = await validSignature(raw, request.headers.get('x-hub-signature-256'), env.WA_APP_SECRET);
+  let body = null; try { body = JSON.parse(raw); } catch (e) {}
+  // Diagnostics for the back office: when Meta last called us, and whether the signature matched. No message content.
+  if (env.DB) {
+    const ch = (body && body.entry || []).flatMap(e => e.changes || []);
+    const diag = { at: Date.now(), sigOk, fields: [...new Set(ch.map(c => c.field))], phoneIds: [...new Set(ch.map(c => c.value && c.value.metadata && c.value.metadata.phone_number_id).filter(Boolean))],
+      ours: ch.some(c => c.value && c.value.metadata && String(c.value.metadata.phone_number_id) === String(env.WA_PHONE_ID)) };
+    ctx.waitUntil(putRec(env, 'wadiag', 'last', diag).catch(() => {}));
+  }
+  if (!sigOk) return new Response('Bad signature', { status: 401 });
+  if (!env.DB || !body) return new Response('ok');
   ctx.waitUntil(handle(env, body).catch(e => console.log('wa webhook', e && e.message)));
   return new Response('ok');
 }

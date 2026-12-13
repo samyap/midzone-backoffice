@@ -20,6 +20,7 @@ export async function onRequestPost({ request, env }) {
     const out = { secrets: { WA_TOKEN: set('WA_TOKEN'), WA_PHONE_ID: set('WA_PHONE_ID'), WA_APP_SECRET: set('WA_APP_SECRET'), WA_VERIFY_TOKEN: set('WA_VERIFY_TOKEN'), ANTHROPIC_API_KEY: set('ANTHROPIC_API_KEY') },
       model: env.AI_MODEL || 'claude-haiku-5-5', webhook: 'https://' + String(env.SHORT_HOST || 'go.midzone.lifestyle').split(',')[0].trim() + '/api/public/wa' };
     try { globalThis.__mzSender = null; out.sender = await senderInfo(env); } catch (e) { out.sender = { ok: false, reason: e.message }; }
+    try { out.lastWebhook = await getRec(env, 'wadiag', 'last'); } catch (e) {}
     return json(out);
   }
 

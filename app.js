@@ -957,7 +957,8 @@ routes.whatsapp = (a, b) => {
     $('#setup').innerHTML = `<h2>Connection</h2>
       <p>${sd.ok ? `✅ Sending from <b>${esc(sd.number)}</b> (${esc(sd.name || '')})` : sd.protected ? `⛔ <b>${esc(sd.number)}</b> is a protected number. Nothing is sent from it.` : `⚪ Not connected yet${sd.reason ? `: <span class="small">${esc(sd.reason)}</span>` : ''}`}</p>
       <p class="small">${miss.length ? `Missing secrets in Cloudflare: <b>${miss.join(', ')}</b>` : '✅ All secrets set'} · AI model ${esc(j.model)}</p>
-      <p class="small muted">Webhook URL for Meta: <code>${esc(j.webhook)}</code> · fields: messages</p>`;
+      <p class="small muted">Webhook URL for Meta: <code>${esc(j.webhook)}</code> · fields: messages</p>
+      <p class="small">${j.lastWebhook ? `Last call from Meta: ${fmtT(j.lastWebhook.at)} · signature ${j.lastWebhook.sigOk ? '✅ OK' : '❌ wrong (check WA_APP_SECRET)'} · ${esc((j.lastWebhook.fields || []).join(', ') || 'no fields')} · ${j.lastWebhook.ours ? 'for the test number ✅' : 'for another number id: ' + esc((j.lastWebhook.phoneIds || []).join(', ') || '–')}` : '⚪ Meta has not called the webhook yet.'}</p>`;
   }).catch(e => { $('#setup').innerHTML = `<h2>Connection</h2><p class="muted small">Could not check: ${esc(e.message)}</p>`; });
   // try box
   const hist = [], log = $('#tryLog');
