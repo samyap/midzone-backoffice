@@ -37,6 +37,13 @@ function upgradeTerms() {
   if (w && !w.excl) w.excl = 'Own domain (WEB-02, from RM150/year), paid ads, changes after the first month (RM80/hour or Website Care Plan)';
   db.settings.fullPayLimit = 0; db.settings.termsVer = 1; return true;
 }
+function upgradeAiStyle() {                                                  // reply playbook + test questions (once)
+  if ((db.settings.aiStyleVer || 0) >= 1) return false;
+  const d = window.MZ_DEFAULTS.settings;
+  if (!db.settings.waStyle) db.settings.waStyle = d.waStyle;
+  if (!(db.settings.waTests || []).length) db.settings.waTests = clone(d.waTests);
+  db.settings.aiStyleVer = 1; return true;
+}
 function upgradeServices() {
   let changed = false;
   if ((db.settings.priceListVer || 1) < PRICE_LIST_VER) {
@@ -963,10 +970,16 @@ routes.whatsapp = (a, b) => {
   <div class="card" id="usage"></div>
   <div class="card"><h2>🧪 Try the AI (nothing is sent to WhatsApp)</h2>
     <div id="tryLog" class="chat" style="max-height:340px"></div>
-    <form id="tryF" style="display:flex;gap:8px;margin-top:10px"><input name="t" placeholder="Type like a customer, e.g. Hi, how much for a website?" style="flex:1" autocomplete="off"><button class="btn p">Ask</button><button type="button" class="btn" id="tryClear">Clear</button></form></div>
+    <form id="tryF" style="display:flex;gap:8px;margin-top:10px"><input name="t" placeholder="Type like a customer, e.g. Hi, how much for a website?" style="flex:1" autocomplete="off"><button class="btn p">Ask</button><button type="button" class="btn" id="tryClear">Clear</button><button type="button" class="btn" id="trySave" title="Add the last question you asked to the test questions">＋ Save as test</button></form>
+    <h3 style="margin-top:18px">Test questions</h3>
+    <p class="small muted">Run these after you change the reply techniques, the Price List or the Terms, to check every answer is still right. Each question is asked on its own, as a new customer.</p>
+    <textarea id="tests" rows="6" style="width:100%">${esc((s.waTests || []).join('\n'))}</textarea>
+    <p style="display:flex;gap:8px;align-items:center"><button type="button" class="btn p" id="runTests">▶ Run all tests</button><button type="button" class="btn" id="saveTests">Save questions</button><span class="small muted" id="testInfo"></span></p>
+    <div id="testOut"></div></div>
   <form class="card" id="aiSet"><h2>AI settings</h2><div class="form">
     ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
     ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
+    ${field('Reply techniques: how the AI writes (style, sales tips, example replies). Edit freely; every reply follows this.', 'waStyle', s.waStyle || '', 'textarea', 'full')}
     ${field('Extra notes for the AI (prices and terms go in Price List → Terms & FAQ)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
   </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
   waUsage();
@@ -997,6 +1010,24 @@ routes.whatsapp = (a, b) => {
   const drawTry = () => { log.innerHTML = hist.map(m => `<div class="bub ${m.d}">${esc(m.text)}${m.meta ? `<small>${esc(m.meta)}</small>` : ''}</div>`).join('') || '<p class="muted small">Test how the AI answers before real customers use it.</p>'; log.scrollTop = 1e6; };
   drawTry();
   $('#tryClear').onclick = () => { hist.length = 0; drawTry(); };
+  const testList = () => $('#tests').value.split('\n').map(x => x.trim()).filter(Boolean);
+  const saveTests = () => { db.settings.waTests = testList(); save(); };
+  $('#saveTests').onclick = () => { saveTests(); toast('Test questions saved'); };
+  $('#trySave').onclick = () => { const q = [...hist].reverse().find(m => m.d === 'in'); if (!q) return toast('Ask a question first');
+    if (!testList().includes(q.text)) { $('#tests').value = [...testList(), q.text].join('\n'); saveTests(); } toast('Saved as a test'); };
+  $('#runTests').onclick = async () => {
+    const qs = testList(); if (!qs.length) return; saveTests();
+    const out = $('#testOut'), rows = qs.map(q => ({ q }));
+    const draw = () => out.innerHTML = `<div class="tw"><table class="t"><tr><th style="width:28%">Customer asks</th><th>AI replies</th><th>Result</th></tr>${rows.map(r => `<tr><td class="small">${esc(r.q)}</td><td class="small" style="white-space:pre-wrap">${r.err ? '⚠ ' + esc(r.err) : r.reply == null ? '<span class="muted">…</span>' : esc(r.reply)}</td><td class="small">${r.intent ? pill([r.intent, ['buy', 'meet', 'human'].includes(r.intent) ? 'red' : ['demo', 'unknown'].includes(r.intent) ? 'amber' : 'blue']) : ''}</td></tr>`).join('')}</table></div>`;
+    draw(); $('#runTests').disabled = true;
+    for (let i = 0; i < rows.length; i++) {
+      $('#testInfo').textContent = `Running ${i + 1} of ${rows.length}…`;
+      try { const r = await waApi({ action: 'try', text: rows[i].q, history: [] }); rows[i].reply = r.reply || '(no reply)'; rows[i].intent = r.intent; }
+      catch (err) { rows[i].err = err.message; }
+      draw();
+    }
+    $('#runTests').disabled = false; $('#testInfo').textContent = `Done: ${rows.length} answers. Read them, then fix the reply techniques or the Terms if one is wrong.`;
+  };
   $('#tryF').onsubmit = async e => {
     e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
@@ -1059,5 +1090,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle()) save(); else localSave(); render(); startSync();
 })();

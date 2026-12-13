@@ -98,6 +98,7 @@ async function context(env, wa) {
   const same = p => p && p.phone && msisdn(p.phone) === wa;
   return { s: settings || {}, services, who: prospects.find(same) || clients.find(same) || null };
 }
+const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes, photos or stickers we cannot read: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and free hosting.\\n\\nWhat business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
 function systemPrompt({ s, services, who }) {
   const first = (s.preparedBy || 'Sam').split(' ')[0];
   const price = services.filter(x => x && x.name).map(x => `- ${x.code ? x.code + ' ' : ''}${x.name}: RM${x.price}/${x.unit}. Includes: ${x.desc || '-'}${x.excl ? ' NOT included: ' + x.excl : ''}`).join('\n');
@@ -116,15 +117,13 @@ Only hand over (intent "human") when: they ask for a person, they're upset, they
 If something truly isn't covered below, say you'll find out and get back to them (intent "unknown"); never guess.
 You are not a general assistant: politely decline unrelated requests in one sentence and steer back.
 
-How to write (a real person on WhatsApp, not a brochure):
-- Short, casual, warm. Usually 1–2 short sentences, never more than 3.
-- Mirror the customer: same language (English, Bahasa Melayu, 中文 or rojak/Manglish), same tone, similar length.
-- Answer first, then ask one simple question to move forward.
-- Don't dump the whole price list. Mention what's relevant; give more if they ask.
-- No bullet points, no markdown, no "Dear customer". At most one emoji, not in every message. Vary your wording.
-- If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).
+Reply techniques (follow these):
+${s.waStyle || DEFAULT_STYLE}
+
+Always:
 - If asked whether you are a bot or a person: say honestly you're ${s.brand || 'Midzone'}'s AI assistant and ${first} can join any time. Don't bring it up otherwise.
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
+- In the examples above, "\\n\\n" means a blank line between two bubbles.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
 Business facts: WhatsApp ${s.phone || '014-655 1155'}, email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, Kuala Lumpur. ${s.sstNote || ''}
 
