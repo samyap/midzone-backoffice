@@ -30,6 +30,13 @@ function load() {
 // line keeps the name of its old service, so documents already sent still print the same.
 // After v2: new default services are added once; a service you delete is not added back (settings.svcSeen).
 const PRICE_LIST_VER = 2;
+function upgradeTerms() {
+  if ((db.settings.termsVer || 0) >= 1) return false;
+  if (!db.settings.terms) db.settings.terms = window.MZ_DEFAULTS.settings.terms;
+  const w = db.services.find(x => x.code === 'WEB-01');
+  if (w && !w.excl) w.excl = 'Own domain (WEB-02, from RM150/year), paid ads, changes after the first month (RM80/hour or Website Care Plan)';
+  db.settings.fullPayLimit = 0; db.settings.termsVer = 1; return true;
+}
 function upgradeServices() {
   let changed = false;
   if ((db.settings.priceListVer || 1) < PRICE_LIST_VER) {
@@ -419,10 +426,13 @@ routes.services = () => {
   const cats = [...new Set(db.services.map(s => s.cat))];
   $('#main').innerHTML = `<div class="bar"><h1>Price List</h1><a class="btn" href="#/print/menu">📄 Client Service Menu (PDF)</a><button class="btn p" id="addS">+ Add service</button></div>
   <p class="muted small">★ = price already shown on midzone.lifestyle. Keep this list, your website and the Word price list the same. Changing a price here does not change old quotations.</p>
-  ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}<div class="small muted">${esc(s.desc)}</div></td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
+  <form class="card" id="termsF"><h2>📜 Terms & FAQ (the WhatsApp AI answers from this and the services below)</h2>
+    <p class="small muted">Write it like you'd explain it to a customer: payment, what's included or not, timeline, changes, domain, meetings. One topic per line. The AI follows this exactly and never makes up anything that isn't here.</p>
+    <textarea name="terms" style="min-height:260px">${esc(S().terms || '')}</textarea><p><button class="btn p">Save terms</button></p></form>
+  ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}<div class="small muted">${esc(s.desc)}</div>${s.excl ? `<div class="small" style="color:#b45309">Not included: ${esc(s.excl)}</div>` : ''}</td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
   const edit = s => {
     const isNew = !s; s = s || { code: '', cat: 'Websites', name: '', unit: 'package', price: 0, desc: '' };
-    modal(`<h2>${isNew ? 'New service' : 'Edit ' + esc(s.code)}</h2><form id="sf"><div class="form">${field('Code', 'code', s.code)}${field('Category', 'cat', s.cat)}${field('Name', 'name', s.name)}${field('Unit', 'unit', s.unit)}${field('Price (RM)', 'price', s.price, 'number')}${field('Description (prints on documents)', 'desc', s.desc, 'textarea', 'full')}</div>
+    modal(`<h2>${isNew ? 'New service' : 'Edit ' + esc(s.code)}</h2><form id="sf"><div class="form">${field('Code', 'code', s.code)}${field('Category', 'cat', s.cat)}${field('Name', 'name', s.name)}${field('Unit', 'unit', s.unit)}${field('Price (RM)', 'price', s.price, 'number')}${field('Description (prints on documents)', 'desc', s.desc, 'textarea', 'full')}${field('Not included (the AI tells customers this; optional)', 'excl', s.excl || '', 'textarea', 'full')}</div>
     <p><button class="btn p">Save</button> <button type="button" class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Cancel</button> ${isNew ? '' : '<button type="button" class="btn d" id="delS">Delete</button>'}</p></form>`);
     $('#sf').onsubmit = e => {
       e.preventDefault(); const f = formData(e.target); f.price = +f.price || 0; f.code = f.code.trim().toUpperCase();
@@ -433,6 +443,7 @@ routes.services = () => {
     };
     if (!isNew) $('#delS').onclick = () => { if (confirm('Delete ' + s.code + '?')) { db.services = db.services.filter(x => x !== s); save(); closeModal(); routes.services(); } };
   };
+  $('#termsF').onsubmit = e => { e.preventDefault(); db.settings.terms = e.target.terms.value.trim(); save(); toast('Terms saved: the AI uses them from the next message'); };
   $('#addS').onclick = () => edit();
   $$('[data-edit]').forEach(b => b.onclick = () => edit(service(b.dataset.edit)));
 };
@@ -494,7 +505,7 @@ routes.print = (type, no) => {
   const items = d => `<table class="li"><tr><th style="width:26px">No.</th><th>Description</th><th class="c" style="width:44px">Qty</th><th style="width:60px">Unit</th><th class="r" style="width:80px">Price (RM)</th><th class="c" style="width:46px">Disc</th><th class="r" style="width:88px">Amount (RM)</th></tr>
     ${d.items.map((l, i) => `<tr><td>${i + 1}</td><td>${l.code ? `<b>${esc(l.name || (service(l.code) || {}).name || l.code)}</b><br>` : ''}${esc(l.desc)}</td><td class="c">${l.qty}</td><td>${esc(l.unit)}</td><td class="r">${rm(l.price)}</td><td class="c">${+l.disc ? l.disc + '%' : ''}</td><td class="r">${rm(lineAmt(l))}</td></tr>`).join('')}</table>`;
   const bar = (back, extra = '') => `<div class="bar no-print" style="max-width:210mm;margin:0 auto 14px"><a class="btn" href="${back}">← Back</a><span style="margin-right:auto"></span>${extra}<button class="btn p" onclick="window.print()">🖨️ Print / Save as PDF</button></div>`;
-  const terms = () => window.MZ_PLAYBOOK.terms.map(t => fill(t, { validDays: s.quoteValidDays, fullPayLimit: rm(s.fullPayLimit), depositPct: s.depositPct, extraHourRate: s.extraHourRate }));
+  const terms = () => window.MZ_PLAYBOOK.terms.map(t => +s.fullPayLimit > 0 || !/^Payment: jobs up to/.test(t) ? t : 'Payment: {depositPct}% deposit to start and the balance before launch/handover.').map(t => fill(t, { validDays: s.quoteValidDays, fullPayLimit: rm(s.fullPayLimit), depositPct: s.depositPct, extraHourRate: s.extraHourRate }));
   const bank = `<b>${esc(s.accountName)}</b> · ${esc(s.bankName || '[bank name: set in Settings]')} · Acc. no. <b>${esc(s.accountNo || '[set in Settings]')}</b>`;
 
   if (type === 'menu') {
@@ -946,7 +957,7 @@ routes.whatsapp = (a, b) => {
     <label class="btn" style="margin:0;gap:8px;display:inline-flex;align-items:center"><input type="checkbox" id="aiOn" ${s.waAi !== false ? 'checked' : ''}> AI replies on</label></div>
   <div class="card" id="setup"><h2>Connection</h2><p class="muted small">Checking…</p></div>
   <div class="card"><h2>Chats</h2>${list.length ? `<div class="tw"><table class="t"><tr><th>Customer</th><th>Last message</th><th>Status</th><th>When</th><th></th></tr>${list.map(c => { const m = (c.msgs || []).at(-1) || {};
-    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}</td>
+    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}${c.todo ? `<div class="small"><span class="pill amber">${c.todo.intent === 'demo' ? '🤖 wants a sample website' : '❓ asked something not in the price list'}</span></div>` : ''}</td>
     <td class="small">${m.d === 'out' ? (m.by === 'ai' ? '🤖 ' : '🧑 ') : ''}${esc((m.text || '').slice(0, 90))}${c.unread ? ` <span class="pill blue">${c.unread} new</span>` : ''}${c.error ? `<div class="small" style="color:#b91c1c">⚠ ${esc(c.error)}</div>` : ''}</td>
     <td>${pill(WA_STATUS[c.status] || WA_STATUS.new)}</td><td class="small">${fmtT(c.last)}</td><td><a class="btn s p" href="#/whatsapp/chat/${esc(c.wa)}">Open</a></td></tr>`; }).join('')}</table></div>` : '<p class="muted">No chats yet. Once the test number is connected, send it a WhatsApp from your own phone.</p>'}</div>
   <div class="card" id="usage"></div>
@@ -955,7 +966,8 @@ routes.whatsapp = (a, b) => {
     <form id="tryF" style="display:flex;gap:8px;margin-top:10px"><input name="t" placeholder="Type like a customer, e.g. Hi, how much for a website?" style="flex:1" autocomplete="off"><button class="btn p">Ask</button><button type="button" class="btn" id="tryClear">Clear</button></form></div>
   <form class="card" id="aiSet"><h2>AI settings</h2><div class="form">
     ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
-    ${field('Extra notes for the AI (facts, rules, things it must not say)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
+    ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
+    ${field('Extra notes for the AI (prices and terms go in Price List → Terms & FAQ)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
   </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
   waUsage();
   $('#aiOn').onchange = e => { db.settings.waAi = e.target.checked; save(); toast(e.target.checked ? 'AI replies on' : 'AI replies off: new messages wait for you'); };
@@ -1047,5 +1059,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms()) save(); else localSave(); render(); startSync();
 })();
