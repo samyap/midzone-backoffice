@@ -39,7 +39,7 @@ export async function onRequestPost({ request, env }) {
     // debug_token lists which WhatsApp accounts the token may use; it is asked with the app's own token (app id|app secret).
     const appTok = `${env.WA_APP_ID || '1936270954227651'}|${env.WA_APP_SECRET || ''}`;
     const dbg = await (await fetch(`${G}/debug_token?input_token=${encodeURIComponent(env.WA_TOKEN)}&access_token=${encodeURIComponent(appTok)}`)).json().catch(() => ({}));
-    const ids = [...new Set([env.WA_WABA_ID, ...((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || [])].filter(Boolean))];
+    const ids = [...new Set([String(b.waba || '').replace(/\D/g, ''), env.WA_WABA_ID, ...((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || [])].filter(Boolean))];
     let waba = null;
     for (const id of ids) {
       const pn = await (await fetch(`${G}/${id}/phone_numbers?fields=id,display_phone_number`, { headers: auth })).json().catch(() => ({}));
