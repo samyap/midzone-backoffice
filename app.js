@@ -44,6 +44,11 @@ function upgradeAiStyle() {                                                  // 
   if (!(db.settings.waTests || []).length) db.settings.waTests = clone(d.waTests);
   db.settings.aiStyleVer = 1; return true;
 }
+function upgradeAiStyle2() {                                                 // examples used a literal \n\n that confused the AI
+  if ((db.settings.aiStyleVer || 0) >= 2) return false;
+  db.settings.waStyle = String(db.settings.waStyle || '').split('\\n\\n').join(' [new bubble] ');
+  db.settings.aiStyleVer = 2; return true;
+}
 function upgradeServices() {
   let changed = false;
   if ((db.settings.priceListVer || 1) < PRICE_LIST_VER) {
@@ -1097,5 +1102,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle() | upgradeAiStyle2()) save(); else localSave(); render(); startSync();
 })();
