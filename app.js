@@ -1027,7 +1027,7 @@ function waChat(wa) {
     ${c.status === 'stop' ? '<p class="muted small">This person asked not to be messaged. Replying is switched off.</p>' : `<form id="rf" style="display:flex;gap:8px;margin-top:10px"><textarea name="t" rows="2" style="flex:1" placeholder="Your reply (the AI pauses for this chat when you reply)"></textarea><button class="btn p">Send</button></form>`}
     <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       ${c.status !== 'ai' && c.status !== 'stop' ? '<button class="btn" data-st="ai">🤖 Let AI reply again</button>' : ''}${c.status === 'ai' || c.status === 'new' ? '<button class="btn" data-st="sam">✋ Pause AI (I\'ll reply)</button>' : ''}
-      ${c.status !== 'done' && c.status !== 'stop' ? '<button class="btn" data-st="done">✅ Mark done</button>' : ''}${c.status !== 'stop' ? '<button class="btn d" data-st="stop">🚫 Do not message again</button>' : ''}
+      ${c.status !== 'stop' && (c.msgs || []).length && (c.msgs.at(-1).d === 'in' || c.error) ? '<button class="btn p" id="retry">🤖 AI reply now</button>' : ''}${c.status !== 'done' && c.status !== 'stop' ? '<button class="btn" data-st="done">✅ Mark done</button>' : ''}${c.status !== 'stop' ? '<button class="btn d" data-st="stop">🚫 Do not message again</button>' : ''}
       <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(c.wa)}">Open in WhatsApp</a></p></div>`;
   const log = $('#log'); log.scrollTop = 1e6;
   if (c.unread) waApi({ action: 'read', wa }).catch(() => {});
@@ -1038,6 +1038,8 @@ function waChat(wa) {
     try { await waApi({ action: 'send', wa, text: t }); e.target.t.value = ''; toast('Sent'); syncNow(); } catch (err) { alert('Not sent: ' + err.message); }
     btn.disabled = false;
   };
+  if ($('#retry')) $('#retry').onclick = async e => { e.target.disabled = true; e.target.textContent = 'Replying…';
+    try { await waApi({ action: 'retry', wa }); toast('AI replied'); syncNow(); } catch (err) { alert('AI could not reply: ' + err.message); e.target.disabled = false; e.target.textContent = '🤖 AI reply now'; } };
   $$('[data-st]').forEach(bt => bt.onclick = async () => {
     if (bt.dataset.st === 'stop' && !confirm('Never message this person again (AI and you)?')) return;
     try { await waApi({ action: 'status', wa, status: bt.dataset.st }); toast('Updated'); syncNow(); } catch (err) { alert(err.message); }

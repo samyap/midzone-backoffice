@@ -149,7 +149,7 @@ export async function askAI(env, wa, msgs) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 400, temperature: 0.8, system: systemPrompt(ctx), messages: toClaude(msgs) }),
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 400, system: systemPrompt(ctx), messages: toClaude(msgs) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || 'AI error ' + r.status);
@@ -189,9 +189,15 @@ async function onMessage(env, value, m) {
   }
   const aiOn = settings.waAi !== false && ['new', 'ai'].includes(chat.status) && m.type !== 'reaction';
   if (!aiOn) return;
+  await aiRespond(env, wa, m.id, settings);
+}
+// Asks Claude for a reply to the chat so far and sends it. Also used by the back office's "Retry AI reply".
+export async function aiRespond(env, wa, readId, settings) {
+  settings = settings || await getRec(env, 'settings', 'main') || {};
+  let chat = await getRec(env, 'wachats', wa); if (!chat) return;
   const sender = await senderInfo(env).catch(e => ({ ok: false, reason: e.message }));
   if (!sender.ok) { chat.error = 'Not sending: ' + (sender.reason || 'sender not ready'); await putRec(env, 'wachats', wa, chat); return; }
-  try { await waCall(env, { status: 'read', message_id: m.id, typing_indicator: { type: 'text' } }); } catch (e) {}
+  if (readId) try { await waCall(env, { status: 'read', message_id: readId, typing_indicator: { type: 'text' } }); } catch (e) {}
 
   let ai;
   try { ai = await askAI(env, wa, chat.msgs); }

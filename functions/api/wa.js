@@ -5,7 +5,7 @@
 // POST { action: 'read',   wa }                  -> clear the unread count
 // POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
 
-import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, MAX_MSGS } from './public/wa.js';
+import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, aiRespond, MAX_MSGS } from './public/wa.js';
 
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -39,7 +39,8 @@ export async function onRequestPost({ request, env }) {
     // debug_token lists which WhatsApp accounts the token may use; it is asked with the app's own token (app id|app secret).
     const appTok = `${env.WA_APP_ID || '1936270954227651'}|${env.WA_APP_SECRET || ''}`;
     const dbg = await (await fetch(`${G}/debug_token?input_token=${encodeURIComponent(env.WA_TOKEN)}&access_token=${encodeURIComponent(appTok)}`)).json().catch(() => ({}));
-    const ids = [...new Set([String(b.waba || '').replace(/\D/g, ''), env.WA_WABA_ID, ...((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || [])].filter(Boolean))];
+    const saved = await getRec(env, 'wadiag', 'waba');
+    const ids = [...new Set([String(b.waba || '').replace(/\D/g, ''), env.WA_WABA_ID, saved && saved.id, ...((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || [])].filter(Boolean))];
     let waba = null; const seen = [];
     for (const id of ids) {
       const pn = await (await fetch(`${G}/${id}/phone_numbers?fields=id,display_phone_number`, { headers: auth })).json().catch(() => ({}));
@@ -52,6 +53,7 @@ export async function onRequestPost({ request, env }) {
       const j = await r.json().catch(() => ({}));
       if (!r.ok) return json({ error: 'subscribe', message: (j.error && j.error.message) || 'Meta said ' + r.status }, 502);
     }
+    await putRec(env, 'wadiag', 'waba', { id: waba });
     const sub = await (await fetch(`${G}/${waba}/subscribed_apps`, { headers: auth })).json().catch(() => ({}));
     return json({ ok: true, waba, apps: (sub.data || []).map(a => (a.whatsapp_business_api_data || a).name || (a.whatsapp_business_api_data || a).id) });
   }
@@ -101,6 +103,13 @@ export async function onRequestPost({ request, env }) {
     chat.status = b.status; chat.unread = 0;
     await putRec(env, 'wachats', wa, chat);
     return json({ ok: true });
+  }
+  if (b.action === 'retry') {                                              // answer the latest message again (e.g. after an AI error)
+    if (chat.status === 'stop') return json({ error: 'stopped', message: 'This person asked not to be messaged.' }, 409);
+    chat.status = 'ai'; chat.error = ''; await putRec(env, 'wachats', wa, chat);
+    try { await aiRespond(env, wa, null); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
+    const after = await getRec(env, 'wachats', wa);
+    return after && after.error ? json({ error: 'ai', message: after.error }, 502) : json({ ok: true });
   }
   if (b.action === 'read') { chat.unread = 0; await putRec(env, 'wachats', wa, chat); return json({ ok: true }); }
   return json({ error: 'unknown_action' }, 400);
