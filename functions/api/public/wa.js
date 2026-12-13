@@ -275,7 +275,8 @@ export async function aiRespond(env, wa, readId, settings) {
   chat = await getRec(env, 'wachats', wa) || chat;
   if (!['new', 'ai'].includes(chat.status)) return;                         // Sam took over meanwhile
   try {
-    const bubbles = ai.reply.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 2);
+    const parts = ai.reply.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+    const bubbles = parts.length > 2 ? [parts[0], parts.slice(1).join('\n\n')] : parts;   // max 2 bubbles, nothing dropped
     for (let i = 0; i < bubbles.length; i++) {
       if (i) await sleep(Math.min(4000, 1200 + bubbles[i].length * 20));
       const sent = await sendText(env, wa, bubbles[i]);
