@@ -167,7 +167,8 @@ export async function askAI(env, wa, msgs) {
     const m = text.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
     const reply = m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : (text.includes('{') ? '' : text);
     const intent = (text.match(/"intent"\s*:\s*"(\w+)"/) || [])[1] || 'none';
-    out = { reply: j.stop_reason === 'max_tokens' ? reply.replace(/[^。.!?！？]*$/, '').trim() || reply : reply, intent, summary: '' };
+    const cut = r => { const i = Math.max(...['。', '！', '？', '!', '?', '\n', '. '].map(p => r.lastIndexOf(p))); return i > 0 ? r.slice(0, i + 1).trim() : r; };
+    out = { reply: j.stop_reason === 'max_tokens' ? cut(reply) : reply, intent, summary: '' };
   }
   out.reply = String(out.reply || '').trim();
   out.intent = String(out.intent || 'none');
