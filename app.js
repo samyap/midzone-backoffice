@@ -34,8 +34,23 @@ function upgradeTerms() {
   if ((db.settings.termsVer || 0) >= 1) return false;
   if (!db.settings.terms) db.settings.terms = window.MZ_DEFAULTS.settings.terms;
   const w = db.services.find(x => x.code === 'WEB-01');
-  if (w && !w.excl) w.excl = 'Own domain (WEB-02, from RM150/year), paid ads, changes after the first month (RM80/hour or Website Care Plan)';
+  if (w && !w.excl) w.excl = 'Own domain (WEB-02, from RM150/year), paid ads (ADS-01 / ADS-02), AI features (AI-01), changes after the first month (WEB-03, RM99 per update)';
   db.settings.fullPayLimit = 0; db.settings.termsVer = 1; return true;
+}
+function upgradePriceList3() {                                               // Dec 2026: WEB-03 → RM99 update, AI-01 with AI try-on, WEB-05, ADS-01/02
+  if ((db.settings.priceVer3 || 0) >= 1) return false;
+  const D = window.MZ_DEFAULTS, def = c => clone(D.services.find(x => x.code === c)), at = c => db.services.findIndex(x => x.code === c);
+  const w3 = at('WEB-03'); if (w3 >= 0) db.services[w3] = def('WEB-03'); else db.services.push(def('WEB-03'));
+  const a1 = db.services[at('AI-01')]; if (a1) { const d = def('AI-01'); a1.desc = d.desc; a1.excl = d.excl; }
+  ['WEB-05', 'ADS-01', 'ADS-02'].forEach(c => { if (at(c) < 0) db.services.push(def(c)); });
+  const w1 = db.services[at('WEB-01')]; if (w1 && /Care Plan/.test(w1.excl || '')) w1.excl = 'Own domain (WEB-02, from RM150/year), paid ads (ADS-01 / ADS-02), AI features (AI-01), changes after the first month (WEB-03, RM99 per update)';
+  let t = String(db.settings.terms || '');
+  t = t.replace("After the first month: RM80 per hour, or the Website Care Plan for regular updates.", "After the first month: WEB-03, RM99 per update request (text, prices, photos, products or one section's design). Bigger work such as new pages or new features is quoted before we start.");
+  if (!/WEB-05/.test(t)) t += "\nFashion sample website: it shows AI virtual try-on. AI features (AI try-on, AI chat replies, AI booking) are the AI-01 monthly plan. The fashion website exactly as shown = WEB-01 website + WEB-02 domain + AI-01 plan. Without AI features, WEB-01 alone is fine (or WEB-05 for online payment).\nOnline shop with payment: WEB-05 Advanced E-commerce Website (RM899, Stripe). AI features are not included; add AI-01 if they want them.\nAdvertising: ADS-01 Google Ads and ADS-02 Meta Ads. Our fee is 10% of each ad top-up (top up RM1,000: RM100 is our fee, RM900 goes to ads). Results are not guaranteed.";
+  db.settings.terms = t; db.settings.svcSeen = [...new Set([...(db.settings.svcSeen || []), 'WEB-05', 'ADS-01', 'ADS-02'])];
+  const nt = ['The fashion sample has AI try-on, how much is that?', 'Saya nak run Facebook ads, macam mana caj?', '可以做有网上付款的网站吗？有AI回复吗？'];
+  db.settings.waTests = [...(db.settings.waTests || []), ...nt.filter(q => !(db.settings.waTests || []).includes(q))];
+  db.settings.priceVer3 = 1; return true;
 }
 function upgradeAiStyle() {                                                  // reply playbook + test questions (once)
   if ((db.settings.aiStyleVer || 0) >= 1) return false;
@@ -533,6 +548,7 @@ routes.print = (type, no) => {
       Content: ['Content & Social Media', 'Videos, banners and posts that keep your business visible every week.'],
       AI: ['AI & Automation', 'Monthly plans that let AI answer enquiries and handle paperwork. Minimum 3 months; AI usage included up to a fair-use limit.'],
       'E-commerce': ['E-commerce & Social Media', 'Online store, marketplace sync, campaign designs, videos and social media.'],
+      Advertising: ['Advertising', 'Google and Meta (Facebook & Instagram) ads run for you. Our fee is 10% of each ad top-up.'],
       Bundles: ['Value Bundles', 'Popular combinations at a better price.'],
       Other: ['Other', ''],
     };
@@ -1111,5 +1127,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
 })();
