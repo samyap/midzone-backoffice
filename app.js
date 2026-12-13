@@ -49,6 +49,11 @@ function upgradeAiStyle2() {                                                 // 
   db.settings.waStyle = String(db.settings.waStyle || '').split('\\n\\n').join(' [new bubble] ');
   db.settings.aiStyleVer = 2; return true;
 }
+function upgradeAiStyle3() {                                                 // adds the "smaller package" tip if the text is still ours
+  if ((db.settings.aiStyleVer || 0) >= 3) return false;
+  db.settings.waStyle = String(db.settings.waStyle || '').replace('and offer the free sample website so they can see it first. Never push, never discount.', 'and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.');
+  db.settings.aiStyleVer = 3; return true;
+}
 function upgradeServices() {
   let changed = false;
   if ((db.settings.priceListVer || 1) < PRICE_LIST_VER) {
@@ -1102,5 +1107,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle() | upgradeAiStyle2()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
 })();
