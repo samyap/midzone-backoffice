@@ -1006,8 +1006,8 @@ routes.whatsapp = (a, b) => {
       try { await waApi({ action: 'hello', to }); toast('Sent. Reply to it on that phone.'); } catch (err) { alert('Not sent: ' + err.message); } };
   }).catch(e => { $('#setup').innerHTML = `<h2>Connection</h2><p class="muted small">Could not check: ${esc(e.message)}</p>`; });
   // try box
-  const hist = [], log = $('#tryLog');
-  const drawTry = () => { log.innerHTML = hist.map(m => `<div class="bub ${m.d}">${esc(m.text)}${m.meta ? `<small>${esc(m.meta)}</small>` : ''}</div>`).join('') || '<p class="muted small">Test how the AI answers before real customers use it.</p>'; log.scrollTop = 1e6; };
+  const hist = WA_TRY.hist;
+  const drawTry = () => { const log = $('#tryLog'); if (!log) return; log.innerHTML = hist.map(m => `<div class="bub ${m.d}">${esc(m.text)}${m.meta ? `<small>${esc(m.meta)}</small>` : ''}</div>`).join('') || '<p class="muted small">Test how the AI answers before real customers use it.</p>'; log.scrollTop = 1e6; };
   drawTry();
   $('#tryClear').onclick = () => { hist.length = 0; drawTry(); };
   const testList = () => $('#tests').value.split('\n').map(x => x.trim()).filter(Boolean);
@@ -1017,17 +1017,23 @@ routes.whatsapp = (a, b) => {
     if (!testList().includes(q.text)) { $('#tests').value = [...testList(), q.text].join('\n'); saveTests(); } toast('Saved as a test'); };
   $('#runTests').onclick = async () => {
     const qs = testList(); if (!qs.length) return; saveTests();
-    const out = $('#testOut'), rows = qs.map(q => ({ q }));
-    const draw = () => out.innerHTML = `<div class="tw"><table class="t"><tr><th style="width:28%">Customer asks</th><th>AI replies</th><th>Result</th></tr>${rows.map(r => `<tr><td class="small">${esc(r.q)}</td><td class="small" style="white-space:pre-wrap">${r.err ? '⚠ ' + esc(r.err) : r.reply == null ? '<span class="muted">…</span>' : esc(r.reply)}</td><td class="small">${r.intent ? pill([r.intent, ['buy', 'meet', 'human'].includes(r.intent) ? 'red' : ['demo', 'unknown'].includes(r.intent) ? 'amber' : 'blue']) : ''}</td></tr>`).join('')}</table></div>`;
+    WA_TRY.rows = qs.map(q => ({ q })); WA_TRY.running = true;
+    const rows = WA_TRY.rows;
+    const draw = () => WA_TRY.draw();
     draw(); $('#runTests').disabled = true;
     for (let i = 0; i < rows.length; i++) {
-      $('#testInfo').textContent = `Running ${i + 1} of ${rows.length}…`;
+      WA_TRY.info = `Running ${i + 1} of ${rows.length}…`; if ($('#testInfo')) $('#testInfo').textContent = WA_TRY.info;
       try { const r = await waApi({ action: 'try', text: rows[i].q, history: [] }); rows[i].reply = r.reply || '(no reply)'; rows[i].intent = r.intent; }
       catch (err) { rows[i].err = err.message; }
       draw();
     }
-    $('#runTests').disabled = false; $('#testInfo').textContent = `Done: ${rows.length} answers. Read them, then fix the reply techniques or the Terms if one is wrong.`;
+    WA_TRY.running = false; WA_TRY.info = `Done: ${rows.length} answers. Read them, then fix the reply techniques or the Terms if one is wrong.`;
+    if ($('#runTests')) { $('#runTests').disabled = false; $('#testInfo').textContent = WA_TRY.info; }
   };
+  WA_TRY.draw = () => { const out = $('#testOut'); if (!out || !WA_TRY.rows) return;
+    out.innerHTML = `<div class="tw"><table class="t"><tr><th style="width:28%">Customer asks</th><th>AI replies</th><th>Result</th></tr>${WA_TRY.rows.map(r => `<tr><td class="small">${esc(r.q)}</td><td class="small" style="white-space:pre-wrap">${r.err ? '⚠ ' + esc(r.err) : r.reply == null ? '<span class="muted">…</span>' : esc(r.reply)}</td><td class="small">${r.intent ? pill([r.intent, ['buy', 'meet', 'human'].includes(r.intent) ? 'red' : ['demo', 'unknown'].includes(r.intent) ? 'amber' : 'blue']) : ''}</td></tr>`).join('')}</table></div>`;
+    $('#testInfo').textContent = WA_TRY.info || ''; $('#runTests').disabled = !!WA_TRY.running; };
+  WA_TRY.draw();
   $('#tryF').onsubmit = async e => {
     e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
@@ -1039,6 +1045,7 @@ routes.whatsapp = (a, b) => {
 
 // Usage & cost: counted by the server for every AI reply and WhatsApp message (collection wausage, one row per Malaysia day).
 // Claude price per million tokens and the USD→RM rate are editable here (defaults: Haiku 5.5 list price, Dec 2026).
+const WA_TRY = { hist: [], rows: null, info: '', running: false, draw() {} };   // test results survive page refreshes
 function waUsage() {
   const s = S(), pin = +s.aiPriceIn || 0.10, pout = +s.aiPriceOut || 0.50, fx = +s.usdRm || 4.2;
   const cost = u => ((u.inTok || 0) * pin + (u.outTok || 0) * pout) / 1e6;
