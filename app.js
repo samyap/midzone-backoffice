@@ -946,6 +946,7 @@ async function pull() {
 function startSync() {
   syncBadge(); syncNow();
   setInterval(() => { if (!document.hidden && !SYNC.off) syncNow(); }, 10000);
+  setInterval(() => { if (!SYNC.off) fetch('/api/public/wa-due', { method: 'POST' }).catch(() => {}); }, 60000);   // backup for the cron worker: sends due sample links
   window.addEventListener('focus', () => { if (!SYNC.off) syncNow(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !SYNC.off) syncNow(); });
   window.addEventListener('online', () => { SYNC.off = false; syncNow(); });
@@ -974,7 +975,7 @@ routes.whatsapp = (a, b) => {
     <label class="btn" style="margin:0;gap:8px;display:inline-flex;align-items:center"><input type="checkbox" id="aiOn" ${s.waAi !== false ? 'checked' : ''}> AI replies on</label></div>
   <div class="card" id="setup"><h2>Connection</h2><p class="muted small">Checking…</p></div>
   <div class="card"><h2>Chats</h2>${list.length ? `<div class="tw"><table class="t"><tr><th>Customer</th><th>Last message</th><th>Status</th><th>When</th><th></th></tr>${list.map(c => { const m = (c.msgs || []).at(-1) || {};
-    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}${c.todo ? `<div class="small"><span class="pill amber">${c.todo.intent === 'demo' ? '🤖 wants a sample website: make it' : '❓ asked something not in the price list'}</span></div>` : ''}${c.demoLink ? `<div class="small"><a class="pill green" target="_blank" rel="noopener" href="${esc(c.demoLink)}?me">🌐 sample website sent</a>${(() => { const v = demoViews(c.demoLink.split('/').pop()); return v ? ` <span class="pill green">👀 opened ${v.count}×</span>` : ' <span class="pill">not opened yet</span>'; })()}</div>` : ''}</td>
+    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}${c.todo ? `<div class="small"><span class="pill amber">${c.todo.intent === 'demo' ? '🤖 wants a sample website: make it' : '❓ asked something not in the price list'}</span></div>` : ''}${c.pendingAt ? `<div class="small"><span class="pill amber">⏳ sample website goes out at ${new Date(c.pendingAt).toLocaleTimeString('en-MY', { hour: '2-digit', minute: '2-digit' })}</span></div>` : ''}${c.demoLink && !c.pendingAt ? `<div class="small"><a class="pill green" target="_blank" rel="noopener" href="${esc(c.demoLink)}?me">🌐 sample website sent</a>${(() => { const v = demoViews(c.demoLink.split('/').pop()); return v ? ` <span class="pill green">👀 opened ${v.count}×</span>` : ' <span class="pill">not opened yet</span>'; })()}</div>` : ''}</td>
     <td class="small">${m.d === 'out' ? (m.by === 'ai' ? '🤖 ' : '🧑 ') : ''}${esc((m.text || '').slice(0, 90))}${c.unread ? ` <span class="pill blue">${c.unread} new</span>` : ''}${c.error ? `<div class="small" style="color:#b91c1c">⚠ ${esc(c.error)}</div>` : ''}</td>
     <td>${pill(WA_STATUS[c.status] || WA_STATUS.new)}</td><td class="small">${fmtT(c.last)}</td><td><a class="btn s p" href="#/whatsapp/chat/${esc(c.wa)}">Open</a></td></tr>`; }).join('')}</table></div>` : '<p class="muted">No chats yet. Once the test number is connected, send it a WhatsApp from your own phone.</p>'}</div>
   <div class="card" id="usage"></div>
@@ -989,12 +990,13 @@ routes.whatsapp = (a, b) => {
   <form class="card" id="aiSet"><h2>AI settings</h2><div class="form">
     ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
     ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
+    ${field('Send the free sample website link after (minutes)', 'demoDelayMin', s.demoDelayMin ?? 15, 'number')}
     ${field('Reply techniques: how the AI writes (style, sales tips, example replies). Edit freely; every reply follows this.', 'waStyle', s.waStyle || '', 'textarea', 'full')}
     ${field('Extra notes for the AI (prices and terms go in Price List → Terms & FAQ)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
   </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
   waUsage();
   $('#aiOn').onchange = e => { db.settings.waAi = e.target.checked; save(); toast(e.target.checked ? 'AI replies on' : 'AI replies off: new messages wait for you'); };
-  $('#aiSet').onsubmit = e => { e.preventDefault(); Object.assign(db.settings, formData(e.target)); save(); toast('Saved'); };
+  $('#aiSet').onsubmit = e => { e.preventDefault(); const f = formData(e.target); Object.assign(db.settings, f); db.settings.demoDelayMin = f.demoDelayMin === '' ? 15 : Math.max(0, +f.demoDelayMin || 0); save(); toast('Saved'); };
   // connection check
   waApi({ action: 'check' }).then(j => {
     const sec = j.secrets || {}, miss = Object.keys(sec).filter(k => !sec[k]), sd = j.sender || {};
@@ -1047,7 +1049,9 @@ routes.whatsapp = (a, b) => {
   $('#tryF').onsubmit = async e => {
     e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
-    try { const r = await waApi({ action: 'try', text: t, history: before }); hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` }); }
+    try { const r = await waApi({ action: 'try', text: t, history: before });
+      hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` });
+      if (r.later) hist.push({ d: 'out', text: r.later.text, meta: `⏳ sent automatically ${r.later.min} minutes later (test link, nothing created)` }); }
     catch (err) { hist.push({ d: 'out', text: '⚠ ' + err.message }); }
     drawTry();
   };
@@ -1083,7 +1087,7 @@ function waChat(wa) {
   $('#main').innerHTML = `<div class="bar"><h1>${esc(c.name || '+' + c.wa)}</h1>${pill(WA_STATUS[c.status] || WA_STATUS.new)}<a class="btn" href="#/whatsapp">← All chats</a></div>
   ${c.summary ? `<div class="notice">${c.status === 'hot' ? '🔥 ' : ''}${esc(c.summary)}</div>` : ''}
   ${who ? `<p class="small">In your records: <b>${esc(who.name)}</b> ${who.demo && who.demo.slug ? `· demo <a target="_blank" href="${esc(demoLink(who.demo))}">${esc(demoLink(who.demo))}</a>` : ''}</p>` : ''}
-  <div class="card"><div class="chat" id="log">${(c.msgs || []).map(m => `<div class="bub ${m.d}">${esc(m.text)}<small>${m.d === 'out' ? (m.by === 'ai' ? '🤖 AI · ' : '🧑 You · ') : ''}${fmtT(m.t)}</small></div>`).join('')}</div>
+  <div class="card"><div class="chat" id="log">${(c.msgs || []).map(m => `<div class="bub ${m.d}">${esc(m.text)}<small>${m.d === 'out' ? (m.by === 'ai' ? '🤖 AI · ' : '🧑 You · ') : ''}${fmtT(m.t)}</small></div>`).join('')}${c.pending && c.pendingAt ? `<div class="bub out" style="opacity:.6">${esc(c.pending.text)}<small>⏳ goes out automatically at ${fmtT(c.pendingAt)}</small></div>` : ''}</div>
     ${c.status === 'stop' ? '<p class="muted small">This person asked not to be messaged. Replying is switched off.</p>' : `<form id="rf" style="display:flex;gap:8px;margin-top:10px"><textarea name="t" rows="2" style="flex:1" placeholder="Your reply (the AI pauses for this chat when you reply)"></textarea><button class="btn p">Send</button></form>`}
     <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
       ${c.status !== 'ai' && c.status !== 'stop' ? '<button class="btn" data-st="ai">🤖 Let AI reply again</button>' : ''}${c.status === 'ai' || c.status === 'new' ? '<button class="btn" data-st="sam">✋ Pause AI (I\'ll reply)</button>' : ''}

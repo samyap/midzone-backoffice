@@ -29,13 +29,12 @@ export async function onRequestPost({ request, env }) {
     history.push({ d: 'in', text: String(b.text || '').slice(0, 2000) });
     try {
       const r = await askAI(env, msisdn(b.wa || '0'), history);
-      // test only: show where the sample link would go, without creating a record
+      // test only: show what would be sent, without creating a record
+      const st = await getRec(env, 'settings', 'main') || {};
       const ok = r.demo && DEMO_TEMPLATES[String(r.demo.template || '').toLowerCase()] && r.demo.name;
-      const fake = ok ? demoUrl(await getRec(env, 'settings', 'main') || {}, String(r.demo.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-test') : '';
-      if (r.reply.includes('{{DEMO_LINK}}') || ok) {
-        r.reply = ok ? (r.reply.includes('{{DEMO_LINK}}') ? r.reply.split('{{DEMO_LINK}}').join(fake) : r.reply + '\n\n' + fake) : r.reply.split('{{DEMO_LINK}}').join('').trim();
-        if (ok) r.intent = 'demo_sent';
-      }
+      const fake = ok ? demoUrl(st, String(r.demo.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-test') : '';
+      r.reply = r.reply.split('{{DEMO_LINK}}').join('').trim();
+      if (ok) { r.intent = 'demo_made'; r.later = { min: +(st.demoDelayMin ?? 15), text: String(r.demo.message || '{{DEMO_LINK}}').split('{{DEMO_LINK}}').join(fake) }; }
       return json(r);
     } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
   }

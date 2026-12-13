@@ -122,37 +122,40 @@ function demoSlug(name) {
 }
 export const demoUrl = (s, slug) => `${(s.demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/')}${slug}`;
 // Saves the demo on the customer's record (existing prospect/client by phone, or a new prospect) and returns its link.
+const demoDelay = s => Math.max(0, +(s.demoDelayMin ?? 15)) * 60e3;           // "made by hand" feel: the link goes out later
 async function makeDemo(env, wa, d, settings) {
   const tpl = String(d.template || '').toLowerCase(), name = String(d.name || '').trim().slice(0, 60);
   if (!DEMO_TEMPLATES[tpl] || !name) return null;
   const ctx = await context(env, wa), today = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
   let coll = ctx.whoColl, rec = ctx.who;
-  if (rec && rec.demo && rec.demo.slug) return demoUrl(settings, rec.demo.slug);                 // already has one: reuse it
+  if (rec && rec.demo && rec.demo.slug) return { url: demoUrl(settings, rec.demo.slug), fresh: false };   // already has one: reuse it
   if (!rec) { coll = 'prospects'; rec = { id: 'WA-' + wa, name, category: String(d.what || '').slice(0, 80), address: String(d.area || '').slice(0, 80),
     phone: '+' + wa, website: '', mapsUrl: '', status: 'Contacted', found: today, contacted: today, source: 'WhatsApp AI', notes: 'Asked for a free sample website on WhatsApp.' }; }
   const lang = ['EN', 'BM', 'CN'].includes(d.lang) ? d.lang : 'EN';
   rec.demo = { template: tpl, lang, name, area: String(d.area || '').slice(0, 40), address: '', phone: '', logo: '', mapsUrl: rec.mapsUrl || '',
-    wa: settings.demoWa || '60146551155', slug: demoSlug(name), created: today, updated: today, by: 'ai', sentAt: today };
+    wa: settings.demoWa || '60146551155', slug: demoSlug(name), created: today, updated: today, by: 'ai', sendAt: Date.now() + demoDelay(settings) };
   await putRec(env, coll, String(rec.id), rec);
-  return demoUrl(settings, rec.demo.slug);
+  return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
 const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes, photos or stickers we cannot read: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and free hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
 function systemPrompt({ s, services, who }) {
   const first = (s.preparedBy || 'Sam').split(' ')[0];
   const price = services.filter(x => x && x.name).map(x => `- ${x.code ? x.code + ' ' : ''}${x.name}: RM${x.price}/${x.unit}. Includes: ${x.desc || '-'}${x.excl ? ' NOT included: ' + x.excl : ''}`).join('\n');
-  const demo = who && who.demo && who.demo.slug ? `${(s.demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/')}${who.demo.slug}` : '';
+  const d = who && who.demo && who.demo.slug ? who.demo : null;
+  const hhmm = t => new Date(t + 8 * 3600e3).toISOString().slice(11, 16);
+  const demo = !d ? '' : d.sendAt && d.sendAt > Date.now() ? `being prepared, goes out automatically at about ${hhmm(d.sendAt)} (Malaysia time). Don't send the link yourself.` : demoUrl(s, d.slug);
   return `You answer WhatsApp messages for ${s.brand || 'Midzone Lifestyle'} (${s.regName || 'MIDZONE ONLINE STORE'}), a small Malaysian studio in Kuala Lumpur run by ${first}.
 You speak for the business as part of the team ("we", "kami", "我们"). Handle the conversation yourself from start to finish using the price list and terms below. Do not keep saying "${first} will confirm" or "let me check": if the answer is in the price list or terms, answer it directly and confidently.
 
 What you can do on your own:
 - Explain and quote any package, using only the prices, inclusions and exclusions below. Recommend the package that fits what they told you.
 - Answer questions about payment, timeline, content, changes, domain, hosting and meetings from the terms.
-- Free sample website (our strongest sales tool; offer it to anyone interested who hasn't seen one):
-  If we already made one for them (below), send that link again.
-  Otherwise make it yourself, right in this chat: you only need their business name and what they sell (area too if they mention it; don't insist on it).
-  Ask for whatever is missing in one short question. As soon as you know the name and what they sell, fill "demo" in your JSON and put {{DEMO_LINK}} in the reply where the link goes; the link is created and inserted automatically. Never say "we'll send it soon" when you can make it now.
-  Pick the template closest to their business: ${Object.entries(DEMO_TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. If none is close, use "none": then say we'll prepare it and send it shortly (intent "demo").
-  When you send the link, say in your own words: it shows their name on one of our designs, the photos are samples, and their real website uses their own photos, products and colours. Then ask what they think.
+- Free sample website (our strongest sales tool). Make it yourself, without asking permission, when the customer asks to see a sample/demo, OR clearly shows interest (asks about price, timeline or how it works for their business, or says they want a website).
+  You need their business name and what they sell (area too if they mention it; don't insist). Ask only for what is missing, in one short question.
+  As soon as you have them, fill "demo" in your JSON. In your reply, tell them in your own words that we're preparing a free sample website for them now and will send it in about ${+s.demoDelayMin || 15} minutes. Put NO link in this reply.
+  In demo.message, write the follow-up WhatsApp we will send with the link (in their language, same style, max 2 bubbles): here is their sample {{DEMO_LINK}}, it shows their name on one of our designs, the photos are samples, the real website uses their own photos, products and colours; then ask what they think.
+  Pick the template closest to their business: ${Object.entries(DEMO_TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. If none is close, use "none" (we'll make it by hand; still say it's coming shortly).
+  If their sample is already made (see below), don't make another: if it is still being prepared, reassure them it's coming at the time shown; if it was sent, you may send the same link again.
 - Arrange a call or meeting: ${s.waHours ? `offer times within ${s.waHours}` : 'ask which day and time suits them'}, agree on one, and confirm it (intent "meet", with the agreed time in the summary).
 - When they want to go ahead: confirm the package and price, say we'll send the quotation and payment details shortly (intent "buy"). Do not give bank details yourself.
 
@@ -179,7 +182,7 @@ ${who ? `\nThis customer is in our records: ${who.name || ''}${who.category || w
 
 Answer with ONLY a JSON object, no other text:
 {"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null}
-Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)"}.`;
+Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.`;
 }
 function toClaude(msgs) {
   const out = [];
@@ -229,7 +232,7 @@ const textOf = m => m.type === 'text' ? m.text.body
   : m.type === 'reaction' ? `[reacted ${m.reaction.emoji || ''}]`
   : `[${m.type}${m[m.type] && m[m.type].caption ? ': ' + m[m.type].caption : ''}]`;
 const HOT = new Set(['buy', 'meet', 'human']);
-const FLAG = new Set(['demo', 'unknown', 'demo_sent']);                                // tell Sam, but the AI keeps the chat going
+const FLAG = new Set(['demo', 'unknown', 'demo_made']);                                // tell Sam, but the AI keeps the chat going
 
 async function onMessage(env, value, m) {
   const wa = msisdn(m.from), name = ((value.contacts || []).find(c => msisdn(c.wa_id) === wa) || {}).profile?.name || '';
@@ -265,12 +268,16 @@ export async function aiRespond(env, wa, readId, settings) {
   catch (e) { chat = await getRec(env, 'wachats', wa) || chat; chat.error = 'AI: ' + e.message; await putRec(env, 'wachats', wa, chat); return; }
 
   // the AI asked for a sample website: make it now and put the link in the reply
-  let demoMade = '';
-  if (ai.reply.includes('{{DEMO_LINK}}') || ai.demo) {
-    try { demoMade = ai.demo ? await makeDemo(env, wa, ai.demo, settings) || '' : ''; } catch (e) { demoMade = ''; }
-    if (demoMade) { ai.reply = ai.reply.includes('{{DEMO_LINK}}') ? ai.reply.split('{{DEMO_LINK}}').join(demoMade) : ai.reply + '\n\n' + demoMade; ai.intent = 'demo_sent'; }
-    else { ai.reply = ai.reply.split('{{DEMO_LINK}}').join('').replace(/[ \t]+\n/g, '\n').trim(); if (ai.demo) ai.intent = 'demo'; }   // could not make it: Sam is told
-  }
+  // the AI decided to make a sample website: create it now, send the link later (chat.pending, sent by runDue)
+  let demoMade = null;
+  if (ai.demo) { try { demoMade = await makeDemo(env, wa, ai.demo, settings); } catch (e) { demoMade = null; } }
+  const fill = t => String(t || '').split('{{DEMO_LINK}}').join(demoMade ? demoMade.url : '').replace(/[ \t]+\n/g, '\n').trim();
+  if (demoMade && demoMade.fresh) {
+    const follow = ai.demo.message && ai.demo.message.includes('{{DEMO_LINK}}') ? ai.demo.message : (ai.demo.message || '') + '\n\n{{DEMO_LINK}}';
+    ai.pending = { at: demoMade.sendAt, kind: 'demo', text: fill(follow) };
+    ai.reply = ai.reply.split('{{DEMO_LINK}}').join('').trim(); ai.intent = 'demo_made';
+  } else if (demoMade) ai.reply = ai.reply.includes('{{DEMO_LINK}}') ? fill(ai.reply) : ai.reply;   // already made: link may be repeated
+  else { ai.reply = fill(ai.reply); if (ai.demo) ai.intent = 'demo'; }                            // no template: Sam makes it
   await sleep(Math.min(6000, 1500 + ai.reply.length * 25));               // reply at a human pace
   chat = await getRec(env, 'wachats', wa) || chat;
   if (!['new', 'ai'].includes(chat.status)) return;                         // Sam took over meanwhile
@@ -288,14 +295,44 @@ export async function aiRespond(env, wa, readId, settings) {
   chat.status = ai.intent === 'stop' ? 'stop' : HOT.has(ai.intent) ? 'hot' : 'ai';
   if (chat.status === 'hot') chat.hotAt = Date.now();
   if (FLAG.has(ai.intent)) chat.todo = { intent: ai.intent, summary: ai.summary || '', at: Date.now() };
-  if (demoMade) { chat.demoLink = demoMade; chat.todo = null; }
+  if (demoMade) { chat.demoLink = demoMade.url; chat.todo = null; }
+  if (ai.pending) { chat.pending = ai.pending; chat.pendingAt = ai.pending.at; }
   chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = Date.now();
   await putRec(env, 'wachats', wa, chat);
 
   if ((chat.status === 'hot' || FLAG.has(ai.intent)) && settings.waNotify && msisdn(settings.waNotify) !== wa) {
-    const label = { buy: 'wants to BUY', meet: 'booked a CALL / MEETING', human: 'needs you', demo: 'wants a FREE SAMPLE website (the AI could not make it: please make it)', demo_sent: 'got a FREE SAMPLE website from the AI', unknown: 'asked something not in the price list' }[ai.intent];
-    try { await sendText(env, settings.waNotify, `🔥 ${chat.name || '+' + wa} ${label}\n${chat.summary}\n${chat.demoLink && ai.intent === 'demo_sent' ? '\nSample: ' + chat.demoLink : ''}\nOpen the back office → WhatsApp AI to reply.`); } catch (e) {}
+    const label = { buy: 'wants to BUY', meet: 'booked a CALL / MEETING', human: 'needs you', demo: 'wants a FREE SAMPLE website (the AI could not make it: please make it)', demo_made: 'is getting a FREE SAMPLE website (the AI made it; the link goes out automatically)', unknown: 'asked something not in the price list' }[ai.intent];
+    try { await sendText(env, settings.waNotify, `🔥 ${chat.name || '+' + wa} ${label}\n${chat.summary}\n${chat.demoLink && ai.intent === 'demo_made' ? `\nSample: ${chat.demoLink} (sent to them at ${new Date(chat.pendingAt + 8 * 3600e3).toISOString().slice(11, 16)})` : ''}\nOpen the back office → WhatsApp AI to reply.`); } catch (e) {}
   }
+}
+// Sends messages that were scheduled for later (the sample-website link). Called every minute by the cron worker
+// (GET/POST /api/public/wa-due), and also after each webhook call. Each message is claimed first, so it goes out once.
+export async function runDue(env) {
+  if (!env.DB) return { sent: 0 };
+  await ensureTable(env);
+  const now = Date.now();
+  const { results } = await env.DB.prepare("SELECT id, json_extract(data, '$.pendingAt') AS at FROM records WHERE coll = 'wachats' AND deleted = 0 AND json_extract(data, '$.pendingAt') <= ?").bind(now).all();
+  let sent = 0;
+  for (const r of results || []) {
+    const claim = await env.DB.prepare("UPDATE records SET data = json_set(data, '$.pendingAt', NULL) WHERE coll = 'wachats' AND id = ? AND json_extract(data, '$.pendingAt') = ?").bind(r.id, r.at).run();
+    if (!((claim.meta && claim.meta.changes) ?? claim.changes)) continue;              // another run took it
+    const chat = await getRec(env, 'wachats', r.id); if (!chat || !chat.pending) continue;
+    const p = chat.pending; chat.pending = null; chat.pendingAt = null;
+    if (chat.status === 'stop') { await putRec(env, 'wachats', r.id, chat); continue; }   // they asked us to stop
+    try {
+      const parts = String(p.text || '').split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
+      const bubbles = parts.length > 2 ? [parts[0], parts.slice(1).join('\n\n')] : parts;
+      for (let i = 0; i < bubbles.length; i++) {
+        if (i) await sleep(1500);
+        const res = await sendText(env, r.id, bubbles[i]);
+        chat.msgs.push({ id: res.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text: bubbles[i] });
+      }
+      chat.demoSentAt = Date.now(); chat.error = ''; sent++;
+    } catch (e) { chat.error = 'Scheduled send: ' + e.message; }
+    chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = Date.now();
+    await putRec(env, 'wachats', r.id, chat);
+  }
+  return { sent };
 }
 // Sam replied from the WhatsApp Business app (coexistence): pause the AI for that chat.
 async function onEcho(env, e) {
@@ -346,7 +383,7 @@ export async function onRequestPost(ctx) {
   }
   if (!sigOk) return new Response('Bad signature', { status: 401 });
   if (!env.DB || !body) return new Response('ok');
-  ctx.waitUntil(handle(env, body).catch(e => console.log('wa webhook', e && e.message)));
+  ctx.waitUntil(handle(env, body).catch(e => console.log('wa webhook', e && e.message)).then(() => runDue(env)).catch(() => {}));
   return new Response('ok');
 }
 export const onRequest = () => json({ error: 'method_not_allowed' }, 405);
