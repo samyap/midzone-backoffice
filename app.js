@@ -958,7 +958,10 @@ routes.whatsapp = (a, b) => {
       <p>${sd.ok ? `✅ Sending from <b>${esc(sd.number)}</b> (${esc(sd.name || '')})` : sd.protected ? `⛔ <b>${esc(sd.number)}</b> is a protected number. Nothing is sent from it.` : `⚪ Not connected yet${sd.reason ? `: <span class="small">${esc(sd.reason)}</span>` : ''}`}</p>
       <p class="small">${miss.length ? `Missing secrets in Cloudflare: <b>${miss.join(', ')}</b>` : '✅ All secrets set'} · AI model ${esc(j.model)}</p>
       <p class="small muted">Webhook URL for Meta: <code>${esc(j.webhook)}</code> · fields: messages</p>
+      <form id="helloF" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"><span class="small">Start a test chat: send Meta's "hello_world" message to</span><input name="to" value="${esc(S().waNotify || '')}" placeholder="your own phone, e.g. 011-5977 4868" style="max-width:220px"><button class="btn s p">Send hello</button></form>
       <p class="small">${j.lastWebhook ? `Last call from Meta: ${fmtT(j.lastWebhook.at)} · signature ${j.lastWebhook.sigOk ? '✅ OK' : '❌ wrong (check WA_APP_SECRET)'} · ${esc((j.lastWebhook.fields || []).join(', ') || 'no fields')} · ${j.lastWebhook.ours ? 'for the test number ✅' : 'for another number id: ' + esc((j.lastWebhook.phoneIds || []).join(', ') || '–')}` : '⚪ Meta has not called the webhook yet.'}</p>`;
+    $('#helloF').onsubmit = async e => { e.preventDefault(); const to = e.target.to.value.trim(); if (!to) return;
+      try { await waApi({ action: 'hello', to }); toast('Sent. Reply to it on that phone.'); } catch (err) { alert('Not sent: ' + err.message); } };
   }).catch(e => { $('#setup').innerHTML = `<h2>Connection</h2><p class="muted small">Could not check: ${esc(e.message)}</p>`; });
   // try box
   const hist = [], log = $('#tryLog');

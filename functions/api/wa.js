@@ -5,7 +5,7 @@
 // POST { action: 'read',   wa }                  -> clear the unread count
 // POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
 
-import { getRec, putRec, senderInfo, sendText, askAI, MAX_MSGS } from './public/wa.js';
+import { getRec, putRec, senderInfo, sendText, askAI, waCall, MAX_MSGS } from './public/wa.js';
 
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -28,6 +28,15 @@ export async function onRequestPost({ request, env }) {
     const history = (Array.isArray(b.history) ? b.history : []).slice(-20).map(m => ({ d: m.d === 'out' ? 'out' : 'in', text: String(m.text || '').slice(0, 2000) }));
     history.push({ d: 'in', text: String(b.text || '').slice(0, 2000) });
     try { return json(await askAI(env, msisdn(b.wa || '0'), history)); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
+  }
+
+  // Opens the chat on a phone: the test number sends Meta's ready-made "hello_world" template to that phone.
+  // (A brand-new test number shows as "not on WhatsApp" until it has messaged you first.)
+  if (b.action === 'hello') {
+    const to = msisdn(b.to);
+    if (to.length < 9) return json({ error: 'bad_number', message: 'Enter a full phone number.' }, 400);
+    try { await waCall(env, { to, type: 'template', template: { name: 'hello_world', language: { code: 'en_US' } } }); return json({ ok: true }); }
+    catch (e) { return json({ error: 'send', message: e.message }, 502); }
   }
 
   const wa = msisdn(b.wa);
