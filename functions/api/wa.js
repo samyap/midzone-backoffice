@@ -30,6 +30,29 @@ export async function onRequestPost({ request, env }) {
     try { return json(await askAI(env, msisdn(b.wa || '0'), history)); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
   }
 
+  // Connects the test WhatsApp account to this app so Meta delivers incoming messages (POST /{waba}/subscribed_apps).
+  // Only the WhatsApp account that contains WA_PHONE_ID is touched; never one with a protected number.
+  if (b.action === 'subscribe' || b.action === 'subs') {
+    const sd = await senderInfo(env);
+    if (!sd.ok) return json({ error: 'sender', message: sd.reason || 'sender not ready' }, 409);
+    const G = graph(env), auth = { authorization: 'Bearer ' + env.WA_TOKEN };
+    const dbg = await (await fetch(`${G}/debug_token?input_token=${encodeURIComponent(env.WA_TOKEN)}`, { headers: auth })).json().catch(() => ({}));
+    const ids = [...new Set(((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || []))];
+    let waba = null;
+    for (const id of ids) {
+      const pn = await (await fetch(`${G}/${id}/phone_numbers?fields=id,display_phone_number`, { headers: auth })).json().catch(() => ({}));
+      if ((pn.data || []).some(p => String(p.id) === String(env.WA_PHONE_ID))) { waba = id; break; }
+    }
+    if (!waba) return json({ error: 'waba', message: 'Could not find the WhatsApp account of the test number with this token.' }, 404);
+    if (b.action === 'subscribe') {
+      const r = await fetch(`${G}/${waba}/subscribed_apps`, { method: 'POST', headers: auth });
+      const j = await r.json().catch(() => ({}));
+      if (!r.ok) return json({ error: 'subscribe', message: (j.error && j.error.message) || 'Meta said ' + r.status }, 502);
+    }
+    const sub = await (await fetch(`${G}/${waba}/subscribed_apps`, { headers: auth })).json().catch(() => ({}));
+    return json({ ok: true, waba, apps: (sub.data || []).map(a => (a.whatsapp_business_api_data || a).name || (a.whatsapp_business_api_data || a).id) });
+  }
+
   // Registers the sending number for Cloud API (error 133010 "Account not registered").
   // Only ever runs for the number behind WA_PHONE_ID, and never for a protected number. pin = a new 6-digit two-step PIN.
   if (b.action === 'register') {
