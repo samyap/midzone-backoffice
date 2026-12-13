@@ -5,7 +5,7 @@
 // POST { action: 'read',   wa }                  -> clear the unread count
 // POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
 
-import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, aiRespond, MAX_MSGS } from './public/wa.js';
+import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, aiRespond, MAX_MSGS, DEMO_TEMPLATES, demoUrl } from './public/wa.js';
 
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -27,7 +27,17 @@ export async function onRequestPost({ request, env }) {
   if (b.action === 'try') {
     const history = (Array.isArray(b.history) ? b.history : []).slice(-20).map(m => ({ d: m.d === 'out' ? 'out' : 'in', text: String(m.text || '').slice(0, 2000) }));
     history.push({ d: 'in', text: String(b.text || '').slice(0, 2000) });
-    try { return json(await askAI(env, msisdn(b.wa || '0'), history)); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
+    try {
+      const r = await askAI(env, msisdn(b.wa || '0'), history);
+      // test only: show where the sample link would go, without creating a record
+      const ok = r.demo && DEMO_TEMPLATES[String(r.demo.template || '').toLowerCase()] && r.demo.name;
+      const fake = ok ? demoUrl(await getRec(env, 'settings', 'main') || {}, String(r.demo.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-test') : '';
+      if (r.reply.includes('{{DEMO_LINK}}') || ok) {
+        r.reply = ok ? (r.reply.includes('{{DEMO_LINK}}') ? r.reply.split('{{DEMO_LINK}}').join(fake) : r.reply + '\n\n' + fake) : r.reply.split('{{DEMO_LINK}}').join('').trim();
+        if (ok) r.intent = 'demo_sent';
+      }
+      return json(r);
+    } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
   }
 
   // Connects the test WhatsApp account to this app so Meta delivers incoming messages (POST /{waba}/subscribed_apps).

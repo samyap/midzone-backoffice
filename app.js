@@ -974,7 +974,7 @@ routes.whatsapp = (a, b) => {
     <label class="btn" style="margin:0;gap:8px;display:inline-flex;align-items:center"><input type="checkbox" id="aiOn" ${s.waAi !== false ? 'checked' : ''}> AI replies on</label></div>
   <div class="card" id="setup"><h2>Connection</h2><p class="muted small">Checking…</p></div>
   <div class="card"><h2>Chats</h2>${list.length ? `<div class="tw"><table class="t"><tr><th>Customer</th><th>Last message</th><th>Status</th><th>When</th><th></th></tr>${list.map(c => { const m = (c.msgs || []).at(-1) || {};
-    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}${c.todo ? `<div class="small"><span class="pill amber">${c.todo.intent === 'demo' ? '🤖 wants a sample website' : '❓ asked something not in the price list'}</span></div>` : ''}</td>
+    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}${c.todo ? `<div class="small"><span class="pill amber">${c.todo.intent === 'demo' ? '🤖 wants a sample website: make it' : '❓ asked something not in the price list'}</span></div>` : ''}${c.demoLink ? `<div class="small"><a class="pill green" target="_blank" rel="noopener" href="${esc(c.demoLink)}?me">🌐 sample website sent</a>${(() => { const v = demoViews(c.demoLink.split('/').pop()); return v ? ` <span class="pill green">👀 opened ${v.count}×</span>` : ' <span class="pill">not opened yet</span>'; })()}</div>` : ''}</td>
     <td class="small">${m.d === 'out' ? (m.by === 'ai' ? '🤖 ' : '🧑 ') : ''}${esc((m.text || '').slice(0, 90))}${c.unread ? ` <span class="pill blue">${c.unread} new</span>` : ''}${c.error ? `<div class="small" style="color:#b91c1c">⚠ ${esc(c.error)}</div>` : ''}</td>
     <td>${pill(WA_STATUS[c.status] || WA_STATUS.new)}</td><td class="small">${fmtT(c.last)}</td><td><a class="btn s p" href="#/whatsapp/chat/${esc(c.wa)}">Open</a></td></tr>`; }).join('')}</table></div>` : '<p class="muted">No chats yet. Once the test number is connected, send it a WhatsApp from your own phone.</p>'}</div>
   <div class="card" id="usage"></div>
@@ -1047,7 +1047,7 @@ routes.whatsapp = (a, b) => {
   $('#tryF').onsubmit = async e => {
     e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
-    try { const r = await waApi({ action: 'try', text: t, history: before }); hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.summary ? ' · ' + r.summary : ''}` }); }
+    try { const r = await waApi({ action: 'try', text: t, history: before }); hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` }); }
     catch (err) { hist.push({ d: 'out', text: '⚠ ' + err.message }); }
     drawTry();
   };
