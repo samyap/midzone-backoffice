@@ -154,14 +154,21 @@ export async function askAI(env, wa, msgs) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 400, system: systemPrompt(ctx), messages: toClaude(msgs) }),
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 1200, system: systemPrompt(ctx), messages: toClaude(msgs) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || 'AI error ' + r.status);
   await addUsage(env, { calls: 1, inTok: (j.usage && j.usage.input_tokens) || 0, outTok: (j.usage && j.usage.output_tokens) || 0 }).catch(() => {});
   const text = (j.content || []).map(c => c.text || '').join('').trim();
   let out;
-  try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch (e) { out = { reply: text, intent: 'none', summary: '' }; }
+  try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); }
+  catch (e) {
+    // Never send the raw format to a customer: pull out the reply text even if the answer was cut off.
+    const m = text.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)/);
+    const reply = m ? m[1].replace(/\\n/g, '\n').replace(/\\"/g, '"').replace(/\\\\/g, '\\') : (text.includes('{') ? '' : text);
+    const intent = (text.match(/"intent"\s*:\s*"(\w+)"/) || [])[1] || 'none';
+    out = { reply: j.stop_reason === 'max_tokens' ? reply.replace(/[^。.!?！？]*$/, '').trim() || reply : reply, intent, summary: '' };
+  }
   out.reply = String(out.reply || '').trim();
   out.intent = String(out.intent || 'none');
   return out;
