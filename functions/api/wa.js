@@ -40,12 +40,13 @@ export async function onRequestPost({ request, env }) {
     const appTok = `${env.WA_APP_ID || '1936270954227651'}|${env.WA_APP_SECRET || ''}`;
     const dbg = await (await fetch(`${G}/debug_token?input_token=${encodeURIComponent(env.WA_TOKEN)}&access_token=${encodeURIComponent(appTok)}`)).json().catch(() => ({}));
     const ids = [...new Set([String(b.waba || '').replace(/\D/g, ''), env.WA_WABA_ID, ...((dbg.data && dbg.data.granular_scopes) || []).filter(x => /^whatsapp_business_(management|messaging)$/.test(x.scope)).flatMap(x => x.target_ids || [])].filter(Boolean))];
-    let waba = null;
+    let waba = null; const seen = [];
     for (const id of ids) {
       const pn = await (await fetch(`${G}/${id}/phone_numbers?fields=id,display_phone_number`, { headers: auth })).json().catch(() => ({}));
+      seen.push(id + ': ' + (pn.error ? pn.error.message : (pn.data || []).map(p => p.display_phone_number + ' #' + p.id).join(', ') || 'no numbers'));
       if ((pn.data || []).some(p => String(p.id) === String(env.WA_PHONE_ID))) { waba = id; break; }
     }
-    if (!waba) return json({ error: 'waba', message: 'Could not find the WhatsApp account of the test number with this token' + (dbg.error ? ' (' + dbg.error.message + ')' : ids.length ? ' (checked ' + ids.join(', ') + ')' : ' (token lists no WhatsApp accounts)') + '.' }, 404);
+    if (!waba) return json({ error: 'waba', message: 'Could not find the WhatsApp account of the test number with this token' + (dbg.error ? ' (' + dbg.error.message + ')' : ids.length ? ' (' + seen.join(' | ') + ')' : ' (token lists no WhatsApp accounts)') + '.' }, 404);
     if (b.action === 'subscribe') {
       const r = await fetch(`${G}/${waba}/subscribed_apps`, { method: 'POST', headers: auth });
       const j = await r.json().catch(() => ({}));
