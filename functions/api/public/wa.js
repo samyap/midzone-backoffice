@@ -137,7 +137,7 @@ async function makeDemo(env, wa, d, settings) {
   await putRec(env, coll, String(rec.id), rec);
   return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
-const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes, photos or stickers we cannot read: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and free hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
+const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and free hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
 function systemPrompt({ s, services, who }) {
   const first = (s.preparedBy || 'Sam').split(' ')[0];
   const price = services.filter(x => x && x.name && !x.hide).map(x => `- ${x.code ? x.code + ' ' : ''}${x.name}: RM${x.price}/${x.unit}. Includes: ${x.desc || '-'}${x.excl ? ' NOT included: ' + x.excl : ''}`).join('\n');
@@ -231,6 +231,29 @@ const textOf = m => m.type === 'text' ? m.text.body
   : m.type === 'interactive' ? (m.interactive.button_reply || m.interactive.list_reply || {}).title
   : m.type === 'reaction' ? `[reacted ${m.reaction.emoji || ''}]`
   : `[${m.type}${m[m.type] && m[m.type].caption ? ': ' + m[m.type].caption : ''}]`;
+// Voice notes: downloaded from WhatsApp and turned into text by Cloudflare Workers AI (Whisper; binding "AI",
+// free daily allowance, no audio kept). Longer than about 2 minutes = not transcribed; the AI asks them to type.
+const VOICE_MAX_BYTES = 1000000;
+async function transcribe(env, audio) {
+  if (!env.AI || !audio || !audio.id) return null;
+  const auth = { headers: { Authorization: `Bearer ${env.WA_TOKEN}` } };
+  const meta = await (await fetch(`${graph(env)}/${audio.id}`, auth)).json();
+  if (!meta || !meta.url) return null;
+  if (meta.file_size > VOICE_MAX_BYTES) return { tooLong: true };
+  const buf = new Uint8Array(await (await fetch(meta.url, auth)).arrayBuffer());
+  if (buf.byteLength > VOICE_MAX_BYTES) return { tooLong: true };
+  let bin = ''; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode(...buf.subarray(i, i + 0x8000));
+  const out = await env.AI.run('@cf/openai/whisper-large-v3-turbo', { audio: btoa(bin) });
+  return { text: String((out && out.text) || '').trim() };
+}
+async function voiceText(env, m) {
+  try {
+    const v = await transcribe(env, m.audio);
+    if (v && v.tooLong) return '🎤 [voice note longer than 2 minutes, not transcribed: ask them to type the main point]';
+    if (v && v.text) { await addUsage(env, { voice: 1 }).catch(() => {}); return '🎤 ' + v.text; }
+  } catch (e) { console.log('voice', e && e.message); }
+  return '🎤 [voice note could not be transcribed: ask them to type it]';
+}
 const HOT = new Set(['buy', 'meet', 'human']);
 const FLAG = new Set(['demo', 'unknown', 'demo_made']);                                // tell Sam, but the AI keeps the chat going
 
@@ -239,7 +262,7 @@ async function onMessage(env, value, m) {
   let chat = await getRec(env, 'wachats', wa) || { wa, name, status: 'new', msgs: [], created: Date.now() };
   if (chat.msgs.some(x => x.id === m.id)) return;                         // Meta can deliver twice
   chat.name = name || chat.name;
-  chat.msgs.push({ id: m.id, d: 'in', t: Number(m.timestamp) * 1000 || Date.now(), text: textOf(m) || '' });
+  chat.msgs.push({ id: m.id, d: 'in', t: Number(m.timestamp) * 1000 || Date.now(), text: m.type === 'audio' ? await voiceText(env, m) : (textOf(m) || '') });
   chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = chat.lastIn = Date.now(); chat.unread = (chat.unread || 0) + 1;
   await putRec(env, 'wachats', wa, chat);
 

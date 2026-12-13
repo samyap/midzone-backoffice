@@ -84,6 +84,11 @@ function upgradeAiStyle2() {                                                 // 
   db.settings.waStyle = String(db.settings.waStyle || '').split('\\n\\n').join(' [new bubble] ');
   db.settings.aiStyleVer = 2; return true;
 }
+function upgradeAiStyle4() {                                                 // voice notes are now transcribed
+  if ((db.settings.aiStyleVer || 0) >= 4) return false;
+  db.settings.waStyle = String(db.settings.waStyle || '').replace("10. Voice notes, photos or stickers we cannot read: say thanks and ask them to type the main question in a short message.", "10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.");
+  db.settings.aiStyleVer = 4; return true;
+}
 function upgradeAiStyle3() {                                                 // adds the "smaller package" tip if the text is still ours
   if ((db.settings.aiStyleVer || 0) >= 3) return false;
   db.settings.waStyle = String(db.settings.waStyle || '').replace('and offer the free sample website so they can see it first. Never push, never discount.', 'and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.');
@@ -1148,5 +1153,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4()) save(); else localSave(); render(); startSync();
 })();
