@@ -5,7 +5,7 @@
 // POST { action: 'read',   wa }                  -> clear the unread count
 // POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
 
-import { getRec, putRec, senderInfo, sendText, askAI, waCall, MAX_MSGS } from './public/wa.js';
+import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, MAX_MSGS } from './public/wa.js';
 
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -28,6 +28,20 @@ export async function onRequestPost({ request, env }) {
     const history = (Array.isArray(b.history) ? b.history : []).slice(-20).map(m => ({ d: m.d === 'out' ? 'out' : 'in', text: String(m.text || '').slice(0, 2000) }));
     history.push({ d: 'in', text: String(b.text || '').slice(0, 2000) });
     try { return json(await askAI(env, msisdn(b.wa || '0'), history)); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
+  }
+
+  // Registers the sending number for Cloud API (error 133010 "Account not registered").
+  // Only ever runs for the number behind WA_PHONE_ID, and never for a protected number. pin = a new 6-digit two-step PIN.
+  if (b.action === 'register') {
+    const pin = String(b.pin || '');
+    if (!/^\d{6}$/.test(pin)) return json({ error: 'bad_pin', message: 'The PIN must be 6 digits.' }, 400);
+    const sd = await senderInfo(env);
+    if (!sd.ok) return json({ error: 'sender', message: sd.reason || 'sender not ready' }, 409);
+    const r = await fetch(`${graph(env)}/${env.WA_PHONE_ID}/register`, { method: 'POST', headers: { authorization: 'Bearer ' + env.WA_TOKEN, 'content-type': 'application/json' },
+      body: JSON.stringify({ messaging_product: 'whatsapp', pin }) });
+    const j = await r.json().catch(() => ({}));
+    if (!r.ok) return json({ error: 'register', message: (j.error && (j.error.error_user_msg || j.error.message)) || 'Meta said ' + r.status }, 502);
+    return json({ ok: true, number: sd.number });
   }
 
   // Opens the chat on a phone: the test number sends Meta's ready-made "hello_world" template to that phone.
