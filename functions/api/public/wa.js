@@ -17,7 +17,7 @@ const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, header
 const digits = s => String(s || '').replace(/\D/g, '');
 const msisdn = s => { let d = digits(s); if (d.startsWith('0')) d = '6' + d; return d; };
 const sleep = ms => new Promise(r => setTimeout(r, ms));
-export const graph = env => `https://graph.facebook.com/${env.WA_GRAPH_VERSION || 'v23.0'}`;
+export const graph = env => `https://graph.facebook.com/${env.WA_GRAPH_VERSION || 'v25.0'}`;
 export const MAX_MSGS = 80;
 
 // ---------- storage: same "records" table the back office syncs from ----------
