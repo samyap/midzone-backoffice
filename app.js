@@ -84,6 +84,14 @@ function upgradeAiStyle2() {                                                 // 
   db.settings.waStyle = String(db.settings.waStyle || '').split('\\n\\n').join(' [new bubble] ');
   db.settings.aiStyleVer = 2; return true;
 }
+function upgradeHostingWords() {                                            // "free hosting" → "hosting included, cost covered by us"
+  if ((db.settings.hostingWordsVer || 0) >= 1) return false;
+  const R = [["free hosting and SSL. 7–10", "hosting and SSL included (we cover the hosting cost, no monthly hosting fee). 7–10"], ["About 30 days to build. Free hosting and SSL,", "About 30 days to build. Hosting and SSL included (we cover the hosting cost),"], ["includes design, copywriting and free hosting.", "includes design, copywriting and hosting."], ["Free hosting and SSL are included, with a free web address; your own dom", "Hosting and SSL are included: we cover the hosting cost, so there is no monthly hosting fee, and you start with a web address from us; your own dom"]], fix = t => R.reduce((x, [o, n]) => x.split(o).join(n), String(t || ''));
+  db.services.forEach(x => { x.desc = fix(x.desc); });
+  db.settings.waStyle = fix(db.settings.waStyle);
+  let t = fix(db.settings.terms); if (!/never 'free hosting'/.test(t)) t += "\nHosting: included while the website is managed by Midzone; we cover the cost. If our hosting provider changes its pricing, we give 30 days' notice before anything changes for you. Always say 'hosting included' or 'we cover the hosting cost', never 'free hosting'.";
+  db.settings.terms = t; db.settings.hostingWordsVer = 1; return true;
+}
 function upgradeAiStyle4() {                                                 // voice notes are now transcribed
   if ((db.settings.aiStyleVer || 0) >= 4) return false;
   db.settings.waStyle = String(db.settings.waStyle || '').replace("10. Voice notes, photos or stickers we cannot read: say thanks and ask them to type the main question in a short message.", "10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.");
@@ -569,7 +577,7 @@ routes.print = (type, no) => {
   if (type === 'menu') {
     document.title = `${s.brand} Service Menu`;
     const CAT = {
-      Websites: ['Websites', 'Premium, mobile-friendly websites that bring customers straight to your WhatsApp. Free hosting included.'],
+      Websites: ['Websites', 'Premium, mobile-friendly websites that bring customers straight to your WhatsApp. Hosting included, no monthly hosting fee.'],
       Marketplace: ['Shopee, Lazada & TikTok Shop', 'Set up and grow your online store on the marketplaces Malaysians shop on.'],
       Content: ['Content & Social Media', 'Videos, banners and posts that keep your business visible every week.'],
       AI: ['AI & Automation', 'Monthly plans that let AI answer enquiries and handle paperwork. Minimum 3 months; AI usage included up to a fair-use limit.'],
@@ -1153,5 +1161,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords()) save(); else localSave(); render(); startSync();
 })();
