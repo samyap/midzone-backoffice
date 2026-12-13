@@ -46,11 +46,20 @@ function upgradePriceList3() {                                               // 
   const w1 = db.services[at('WEB-01')]; if (w1 && /Care Plan/.test(w1.excl || '')) w1.excl = 'Own domain (WEB-02, from RM150/year), paid ads (ADS-01 / ADS-02), AI features (AI-01), changes after the first month (WEB-03, RM99 per update)';
   let t = String(db.settings.terms || '');
   t = t.replace("After the first month: RM80 per hour, or the Website Care Plan for regular updates.", "After the first month: WEB-03, RM99 per update request (text, prices, photos, products or one section's design). Bigger work such as new pages or new features is quoted before we start.");
-  if (!/WEB-05/.test(t)) t += "\nFashion sample website: it shows AI virtual try-on. AI features (AI try-on, AI chat replies, AI booking) are the AI-01 monthly plan. The fashion website exactly as shown = WEB-01 website + WEB-02 domain + AI-01 plan. Without AI features, WEB-01 alone is fine (or WEB-05 for online payment).\nOnline shop with payment: WEB-05 Advanced E-commerce Website (RM899, Stripe). AI features are not included; add AI-01 if they want them.\nAdvertising: ADS-01 Google Ads and ADS-02 Meta Ads. Our fee (BM: yuran pengurusan kami; 中文: 我们的服务费) is 10% of each ad top-up (top up RM1,000: RM100 is our fee, RM900 goes to ads). Results are not guaranteed.";
+  if (!/WEB-05/.test(t)) t += "\nFashion sample website: it shows AI virtual try-on. AI features (AI try-on, AI chat replies, AI booking) are the AI-01 monthly plan. The fashion website exactly as shown = WEB-01 website + WEB-02 domain + AI-01 plan. Without AI features, WEB-01 alone is fine (or ECM-01 if they want an online shop).\nOnline shop, online payment, or selling on Shopee / Lazada / TikTok Shop: always recommend ECM-01 (SiteGiant ERP Value Plus + SiteGiant App). ECM-01 is paid in full at setup (the 50% deposit rule does not apply): RM4,998 covers our setup and the first 2 years of SiteGiant; from year 3 it is RM2,499 per year. AI features are separate (AI-01).\nAdvertising: ADS-01 Google Ads and ADS-02 Meta Ads. Our fee (BM: yuran pengurusan kami; 中文: 我们的服务费) is 10% of each ad top-up (top up RM1,000: RM100 is our fee, RM900 goes to ads). Results are not guaranteed.";
   db.settings.terms = t; db.settings.svcSeen = [...new Set([...(db.settings.svcSeen || []), 'WEB-05', 'ADS-01', 'ADS-02'])];
   const nt = ['The fashion sample has AI try-on, how much is that?', 'Saya nak run Facebook ads, macam mana caj?', '可以做有网上付款的网站吗？有AI回复吗？'];
   db.settings.waTests = [...(db.settings.waTests || []), ...nt.filter(q => !(db.settings.waTests || []).includes(q))];
   db.settings.priceVer3 = 1; return true;
+}
+function upgradePriceList3c() {                                              // ECM-01 = SiteGiant ERP Value Plus + App, RM4,998 / 2 years; WEB-05 not offered for now
+  if ((db.settings.priceVer3 || 0) >= 3) return false;
+  const def = c => clone(window.MZ_DEFAULTS.services.find(x => x.code === c)), find = c => db.services.find(x => x.code === c);
+  const e1 = find('ECM-01'), d1 = def('ECM-01'); if (e1) Object.assign(e1, { name: d1.name, unit: d1.unit, price: d1.price, desc: d1.desc, excl: d1.excl }); else db.services.push(d1);
+  const w5 = find('WEB-05'); if (w5) w5.hide = true;
+  const a1 = find('AI-01'); if (a1 && a1.excl) a1.excl = a1.excl.replace('(WEB-01 or WEB-05)', '(WEB-01)');
+  db.settings.terms = String(db.settings.terms || '').replace("Without AI features, WEB-01 alone is fine (or WEB-05 for online payment).", "Without AI features, WEB-01 alone is fine (or ECM-01 if they want an online shop).").replace("Online shop with payment: WEB-05 Advanced E-commerce Website (RM899, Stripe). AI features are not included; add AI-01 if they want them.", "Online shop, online payment, or selling on Shopee / Lazada / TikTok Shop: always recommend ECM-01 (SiteGiant ERP Value Plus + SiteGiant App). ECM-01 is paid in full at setup (the 50% deposit rule does not apply): RM4,998 covers our setup and the first 2 years of SiteGiant; from year 3 it is RM2,499 per year. AI features are separate (AI-01).");
+  db.settings.priceVer3 = 3; return true;
 }
 function upgradePriceList3b() {                                              // BM word for "our fee" (the AI wrote "yayasan" = foundation)
   if ((db.settings.priceVer3 || 0) >= 2) return false;
@@ -466,13 +475,14 @@ routes.services = () => {
   <form class="card" id="termsF"><h2>📜 Terms & FAQ (the WhatsApp AI answers from this and the services below)</h2>
     <p class="small muted">Write it like you'd explain it to a customer: payment, what's included or not, timeline, changes, domain, meetings. One topic per line. The AI follows this exactly and never makes up anything that isn't here.</p>
     <textarea name="terms" style="min-height:260px">${esc(S().terms || '')}</textarea><p><button class="btn p">Save terms</button></p></form>
-  ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}<div class="small muted">${esc(s.desc)}</div>${s.excl ? `<div class="small" style="color:#b45309">Not included: ${esc(s.excl)}</div>` : ''}</td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
+  ${cats.map(cat => `<div class="card"><h2>${esc(cat)}</h2><div class="tw"><table class="t"><tr><th style="width:80px">Code</th><th>Service</th><th>Unit</th><th class="r">Price (RM)</th><th></th></tr>${db.services.filter(s => s.cat === cat).map(s => `<tr><td>${esc(s.code)}</td><td${s.hide ? ' style="opacity:.55"' : ''}><b>${esc(s.name)}</b>${s.onSite ? ' ★' : ''}${s.hide ? ' <span class="pill">not offered for now</span>' : ''}<div class="small muted">${esc(s.desc)}</div>${s.excl ? `<div class="small" style="color:#b45309">Not included: ${esc(s.excl)}</div>` : ''}</td><td>${esc(s.unit)}</td><td class="r">${rm(s.price)}</td><td><button class="btn s" data-edit="${esc(s.code)}">Edit</button></td></tr>`).join('')}</table></div></div>`).join('')}`;
   const edit = s => {
     const isNew = !s; s = s || { code: '', cat: 'Websites', name: '', unit: 'package', price: 0, desc: '' };
     modal(`<h2>${isNew ? 'New service' : 'Edit ' + esc(s.code)}</h2><form id="sf"><div class="form">${field('Code', 'code', s.code)}${field('Category', 'cat', s.cat)}${field('Name', 'name', s.name)}${field('Unit', 'unit', s.unit)}${field('Price (RM)', 'price', s.price, 'number')}${field('Description (prints on documents)', 'desc', s.desc, 'textarea', 'full')}${field('Not included (the AI tells customers this; optional)', 'excl', s.excl || '', 'textarea', 'full')}</div>
+    <p><label style="display:flex;gap:8px;align-items:center"><input type="checkbox" name="hide" ${s.hide ? 'checked' : ''} style="width:auto"> Don't offer for now (hidden from the WhatsApp AI and the client service menu; still usable in quotations)</label></p>
     <p><button class="btn p">Save</button> <button type="button" class="btn" onclick="document.getElementById('modal').classList.add('hidden')">Cancel</button> ${isNew ? '' : '<button type="button" class="btn d" id="delS">Delete</button>'}</p></form>`);
     $('#sf').onsubmit = e => {
-      e.preventDefault(); const f = formData(e.target); f.price = +f.price || 0; f.code = f.code.trim().toUpperCase();
+      e.preventDefault(); const f = formData(e.target); f.price = +f.price || 0; f.code = f.code.trim().toUpperCase(); f.hide = !!e.target.hide.checked;
       if (!f.code || !f.name) return alert('Code and name are required.');
       if (db.services.some(x => x.code === f.code && x !== s)) return alert('Code already used.');
       if (isNew) db.services.push(f); else Object.assign(s, f);
@@ -564,7 +574,7 @@ routes.print = (type, no) => {
       <div class="intro"><h2>Grow your business online, with one local partner.</h2>
       <p>Websites, online stores, content and AI tools for Malaysian small businesses. Clear prices, written quotations and support after launch.</p></div>
       <div class="steps5"><div><b>1</b>Free consultation</div><div><b>2</b>Quotation in 1 working day</div><div><b>3</b>${s.depositPct}% deposit to start</div><div><b>4</b>Build &amp; preview, 2 revisions</div><div><b>5</b>Launch &amp; support</div></div>
-      ${cats.map(cat => { const [t, d] = CAT[cat] || [cat, '']; const list = db.services.filter(x => x.cat === cat); return list.length ? `<section class="mcat"><h3>${esc(t)}</h3>${d ? `<p class="muted">${esc(d)}</p>` : ''}
+      ${cats.map(cat => { const [t, d] = CAT[cat] || [cat, '']; const list = db.services.filter(x => x.cat === cat && !x.hide); return list.length ? `<section class="mcat"><h3>${esc(t)}</h3>${d ? `<p class="muted">${esc(d)}</p>` : ''}
         <div class="mgrid">${list.map(x => `<div class="mitem"><div class="mtop"><b>${esc(x.name)}</b><span class="mprice">RM${rm(x.price).replace(/\.00$/, '')}${per(x.unit)}</span></div><p>${esc(x.desc)}</p></div>`).join('')}</div></section>` : ''; }).join('')}
       <div class="endbox">
       <p class="small muted">Prices in Ringgit Malaysia, valid until ${fmtD(valid)}. ${esc(s.sstNote)} Third-party costs (domain, SiteGiant subscription, payment gateway and marketplace fees, ad spend) are paid by the client. Monthly plans: minimum 3 months. Final price per written quotation.</p>
@@ -1132,5 +1142,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3()) save(); else localSave(); render(); startSync();
 })();
