@@ -48,6 +48,15 @@ async function allRecs(env, coll) {
   return results.map(r => JSON.parse(r.data || 'null')).filter(Boolean);
 }
 
+// ---------- usage per day (for the back office's Usage & cost panel) ----------
+export async function addUsage(env, add) {
+  const d = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);           // Malaysia date
+  const u = await getRec(env, 'wausage', d) || { day: d, calls: 0, inTok: 0, outTok: 0, sent: 0, templates: 0, received: 0 };
+  for (const k of Object.keys(add)) u[k] = (u[k] || 0) + add[k];
+  u.model = env.AI_MODEL || 'claude-haiku-5-5';
+  await putRec(env, 'wausage', d, u);
+}
+
 // ---------- the number we send from: must never be a protected number ----------
 export async function senderInfo(env) {
   if (!env.WA_TOKEN || !env.WA_PHONE_ID) return { ok: false, reason: 'WA_TOKEN or WA_PHONE_ID not set' };
@@ -75,6 +84,8 @@ export async function waCall(env, body) {
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || 'send failed ' + r.status);
+  if (body.type === 'template') await addUsage(env, { templates: 1 }).catch(() => {});
+  else if (body.type) await addUsage(env, { sent: 1 }).catch(() => {});
   return j;
 }
 export const sendText = (env, to, text) => waCall(env, { recipient_type: 'individual', to: msisdn(to), type: 'text', text: { preview_url: true, body: String(text).slice(0, 4000) } });
@@ -99,13 +110,18 @@ Your job (customer support and sales for this business only):
 - When they want to buy, want a quotation, want to meet or call, or ask for a human, hand over to ${(s.preparedBy || 'Sam').split(' ')[0]}.
 - You are not a general assistant: politely decline anything unrelated to our services (homework, general questions, coding, other companies) in one sentence and steer back.
 
-How to write:
-- WhatsApp style: short, warm, natural, 1–3 sentences, no markdown, no bullet lists, at most one emoji.
-- Reply in the customer's language (English, Bahasa Melayu or 中文; match Manglish/rojak naturally).
-- Never invent prices, discounts, deadlines or features. Never promise results. If unsure, say ${(s.preparedBy || 'Sam').split(' ')[0]} will confirm.
+How to write (sound like a real person from a small Malaysian studio, not a brochure):
+- Chat like a friendly staff member on WhatsApp: short, casual, warm. Usually 1–2 short sentences. Never more than 3.
+- Mirror the customer: same language (English, Bahasa Melayu, 中文 or rojak/Manglish), same tone, same length. If they write "boss, how much ah", answer in that style.
+- Answer what they asked first, then ask ONE simple question to keep the chat going (their business, what they need, when they're free).
+- Don't dump the whole price list or features. Mention one relevant package and price, then offer more details if they want.
+- No bullet points, no markdown, no "Dear customer", no "We are pleased to". At most one emoji, and not every message.
+- Use natural words: "can", "sure", "boleh", "ok noted", "好的", "可以的". Vary your wording; don't repeat the same opener.
+- If it reads better as two separate WhatsApp bubbles, separate them with a blank line (max 2 bubbles).
+- Never invent prices, discounts, deadlines or features. Never promise results. If unsure, say ${(s.preparedBy || 'Sam').split(' ')[0]} will check and get back.
 - Launch offer for a premium website: ${s.demoOffer || 'RM499'} (normal price RM1,499), first 10 clients. Do not give other discounts.
-- If asked whether you are a bot or a person: say honestly you are ${s.brand || 'Midzone'}'s AI assistant and ${(s.preparedBy || 'Sam').split(' ')[0]} can join any time.
-- If they say stop / not interested / don't message: apologise briefly, confirm we won't message again.
+- If asked whether you are a bot or a person: say honestly you are ${s.brand || 'Midzone'}'s AI assistant and ${(s.preparedBy || 'Sam').split(' ')[0]} can join any time. Don't bring it up otherwise.
+- If they say stop / not interested / don't message: say sorry for the trouble, confirm we won't message again.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
 Facts: phone/WhatsApp ${s.phone || '014-655 1155'}, email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, based in Kuala Lumpur. Deposit ${s.depositPct || 50}% to start (full payment if total ≤ RM${s.fullPayLimit || 500}). ${s.sstNote || ''}
 
@@ -133,10 +149,11 @@ export async function askAI(env, wa, msgs) {
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 500, system: systemPrompt(ctx), messages: toClaude(msgs) }),
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 400, temperature: 0.8, system: systemPrompt(ctx), messages: toClaude(msgs) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || 'AI error ' + r.status);
+  await addUsage(env, { calls: 1, inTok: (j.usage && j.usage.input_tokens) || 0, outTok: (j.usage && j.usage.output_tokens) || 0 }).catch(() => {});
   const text = (j.content || []).map(c => c.text || '').join('').trim();
   let out;
   try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch (e) { out = { reply: text, intent: 'none', summary: '' }; }
@@ -162,7 +179,14 @@ async function onMessage(env, value, m) {
   chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = chat.lastIn = Date.now(); chat.unread = (chat.unread || 0) + 1;
   await putRec(env, 'wachats', wa, chat);
 
+  await addUsage(env, { received: 1 }).catch(() => {});
   const settings = await getRec(env, 'settings', 'main') || {};
+  const client = (await allRecs(env, 'clients')).find(c => c.phone && msisdn(c.phone) === wa);
+  if (client && (chat.clientId !== client.id)) { chat.clientId = client.id; chat.clientName = client.name; await putRec(env, 'wachats', wa, chat); }
+  if (client && client.aiReply === 'off') {                                 // this client: Sam answers personally
+    if (chat.status === 'new' || chat.status === 'ai') { chat.status = 'sam'; chat.summary = chat.summary || 'Existing client (AI off for this client)'; await putRec(env, 'wachats', wa, chat); }
+    return;
+  }
   const aiOn = settings.waAi !== false && ['new', 'ai'].includes(chat.status) && m.type !== 'reaction';
   if (!aiOn) return;
   const sender = await senderInfo(env).catch(e => ({ ok: false, reason: e.message }));
@@ -177,9 +201,11 @@ async function onMessage(env, value, m) {
   chat = await getRec(env, 'wachats', wa) || chat;
   if (!['new', 'ai'].includes(chat.status)) return;                         // Sam took over meanwhile
   try {
-    if (ai.reply) {
-      const sent = await sendText(env, wa, ai.reply);
-      chat.msgs.push({ id: sent.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text: ai.reply });
+    const bubbles = ai.reply.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean).slice(0, 2);
+    for (let i = 0; i < bubbles.length; i++) {
+      if (i) await sleep(Math.min(4000, 1200 + bubbles[i].length * 20));
+      const sent = await sendText(env, wa, bubbles[i]);
+      chat.msgs.push({ id: sent.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text: bubbles[i] });
     }
     chat.error = '';
   } catch (e) { chat.error = 'Send: ' + e.message; }

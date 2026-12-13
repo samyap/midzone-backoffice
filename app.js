@@ -20,7 +20,7 @@ function load() {
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
   if (!db) db = clone(window.MZ_DEFAULTS);
   db.settings = { ...window.MZ_DEFAULTS.settings, ...(db.settings || {}) };
-  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects', 'demoviews', 'wachats'].forEach(k => db[k] = db[k] || []);
+  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects', 'demoviews', 'wachats', 'wausage'].forEach(k => db[k] = db[k] || []);
   // Google Maps data rule: prospects never contacted are removed after 30 days.
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
@@ -228,11 +228,18 @@ function clientView(id) {
   </table>${c.notes ? `<p class="copy">${esc(c.notes)}</p>` : ''}</div>
   <div class="card"><h2>WhatsApp scripts</h2>${[0, 7].map(i => `<p><a class="btn s" target="_blank" href="${waLink(c.phone, scriptFor(i, { c }))}">${esc(MZ_PLAYBOOK.scripts[i][0])}</a></p>`).join('')}
     <p class="small muted">Opens WhatsApp with the message ready. You check and press send.</p></div></div>
+  <div class="card" id="cWa"></div>
   <div class="card"><h2>Quotations</h2>${docTable(qs, 'q')}</div>
   <div class="card"><h2>Invoices</h2>${docTable(is, 'i')}</div>
   <div class="card"><h2>Receipts</h2>${rcptTable(rs)}</div>`;
   if (demoRec.demo?.slug) $('#cDemo').insertAdjacentHTML('afterend', `<span class="small" style="align-self:center">${demoCell(demoRec)}</span>`);
   $('#cDemo').onclick = () => demoStudio(demoRec, () => {});
+  const num = String(c.phone || '').replace(/\D/g, '').replace(/^0/, '60'), chat = num && (db.wachats || []).find(x => x.wa === num || x.clientId === id);
+  $('#cWa').innerHTML = `<h2>💬 WhatsApp AI</h2>
+    <p><label style="display:inline-flex;gap:8px;align-items:center"><input type="checkbox" id="cAi" ${c.aiReply !== 'off' ? 'checked' : ''}> Let the AI reply to this client</label>
+    <span class="small muted"> · off = their messages wait for you (good for paying clients you handle personally)</span></p>
+    ${chat ? `<p>${pill(WA_STATUS[chat.status] || WA_STATUS.new)} Last message ${fmtT(chat.last)}: <i>${esc(((chat.msgs || []).at(-1) || {}).text || '').slice(0, 100)}</i> <a class="btn s p" href="#/whatsapp/chat/${esc(chat.wa)}">Open chat</a></p>${chat.summary ? `<p class="small" style="color:var(--teal)">${esc(chat.summary)}</p>` : ''}` : `<p class="muted small">${c.phone ? 'No WhatsApp chat with this client yet.' : 'Add their WhatsApp number to link chats.'}</p>`}`;
+  $('#cAi').onchange = e => { c.aiReply = e.target.checked ? 'on' : 'off'; save(); toast(e.target.checked ? 'AI may reply to this client' : 'AI will not reply to this client'); };
 }
 function docTable(list, kind) {
   if (!list.length) return '<p class="muted">None yet.</p>';
@@ -802,9 +809,9 @@ const demoCell = p => {
 // Every save is pushed to /api/sync; other browsers pull changes every 10 s and on focus.
 // Records are compared with the last synced copy ("shadow"); conflicts: newest change (_u) wins.
 const SYNC = { ver: 0, shadow: {}, timer: null, busy: false, again: false, state: 'idle', last: null, off: false };
-const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug', wachats: 'wa' };
+const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug', wachats: 'wa', wausage: 'day' };
 // Written only by the server (WhatsApp webhook): this browser reads them but never uploads them.
-const READ_ONLY = new Set(['wachats']);
+const READ_ONLY = new Set(['wachats', 'wausage']);
 const noU = o => JSON.stringify({ ...o, _u: undefined });
 function syncLoad() {
   try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started; } } catch (e) {}
@@ -939,9 +946,10 @@ routes.whatsapp = (a, b) => {
     <label class="btn" style="margin:0;gap:8px;display:inline-flex;align-items:center"><input type="checkbox" id="aiOn" ${s.waAi !== false ? 'checked' : ''}> AI replies on</label></div>
   <div class="card" id="setup"><h2>Connection</h2><p class="muted small">Checking…</p></div>
   <div class="card"><h2>Chats</h2>${list.length ? `<div class="tw"><table class="t"><tr><th>Customer</th><th>Last message</th><th>Status</th><th>When</th><th></th></tr>${list.map(c => { const m = (c.msgs || []).at(-1) || {};
-    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b><div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}</td>
+    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b>${c.clientId ? ` <a class="pill blue" href="#/clients/view/${esc(c.clientId)}">👤 client</a>` : ''}<div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}</td>
     <td class="small">${m.d === 'out' ? (m.by === 'ai' ? '🤖 ' : '🧑 ') : ''}${esc((m.text || '').slice(0, 90))}${c.unread ? ` <span class="pill blue">${c.unread} new</span>` : ''}${c.error ? `<div class="small" style="color:#b91c1c">⚠ ${esc(c.error)}</div>` : ''}</td>
     <td>${pill(WA_STATUS[c.status] || WA_STATUS.new)}</td><td class="small">${fmtT(c.last)}</td><td><a class="btn s p" href="#/whatsapp/chat/${esc(c.wa)}">Open</a></td></tr>`; }).join('')}</table></div>` : '<p class="muted">No chats yet. Once the test number is connected, send it a WhatsApp from your own phone.</p>'}</div>
+  <div class="card" id="usage"></div>
   <div class="card"><h2>🧪 Try the AI (nothing is sent to WhatsApp)</h2>
     <div id="tryLog" class="chat" style="max-height:340px"></div>
     <form id="tryF" style="display:flex;gap:8px;margin-top:10px"><input name="t" placeholder="Type like a customer, e.g. Hi, how much for a website?" style="flex:1" autocomplete="off"><button class="btn p">Ask</button><button type="button" class="btn" id="tryClear">Clear</button></form></div>
@@ -949,6 +957,7 @@ routes.whatsapp = (a, b) => {
     ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
     ${field('Extra notes for the AI (facts, rules, things it must not say)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
   </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
+  waUsage();
   $('#aiOn').onchange = e => { db.settings.waAi = e.target.checked; save(); toast(e.target.checked ? 'AI replies on' : 'AI replies off: new messages wait for you'); };
   $('#aiSet').onsubmit = e => { e.preventDefault(); Object.assign(db.settings, formData(e.target)); save(); toast('Saved'); };
   // connection check
@@ -984,6 +993,29 @@ routes.whatsapp = (a, b) => {
     drawTry();
   };
 };
+
+// Usage & cost: counted by the server for every AI reply and WhatsApp message (collection wausage, one row per Malaysia day).
+// Claude price per million tokens and the USD→RM rate are editable here (defaults: Haiku 5.5 list price, Dec 2026).
+function waUsage() {
+  const s = S(), pin = +s.aiPriceIn || 0.10, pout = +s.aiPriceOut || 0.50, fx = +s.usdRm || 4.2;
+  const cost = u => ((u.inTok || 0) * pin + (u.outTok || 0) * pout) / 1e6;
+  const rows = [...(db.wausage || [])].sort((a, b) => b.day.localeCompare(a.day));
+  const td = new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10), mo = td.slice(0, 7);
+  const sum = list => list.reduce((a, u) => { ['calls', 'inTok', 'outTok', 'sent', 'templates', 'received'].forEach(k => a[k] = (a[k] || 0) + (u[k] || 0)); return a; }, {});
+  const T = sum(rows.filter(u => u.day === td)), M = sum(rows.filter(u => u.day.startsWith(mo)));
+  const usd = n => 'USD ' + n.toFixed(n < 1 ? 4 : 2), myr = n => 'RM ' + (n * fx).toFixed(2);
+  $('#usage').innerHTML = `<h2>📊 Usage & cost</h2>
+    <div class="kpis"><div class="kpi"><small>Today · AI replies</small><b>${T.calls || 0}</b></div><div class="kpi"><small>Today · AI cost</small><b>${myr(cost(T))}</b></div>
+      <div class="kpi"><small>This month · AI replies</small><b>${M.calls || 0}</b></div><div class="kpi"><small>This month · AI cost</small><b>${myr(cost(M))}</b></div>
+      <div class="kpi"><small>This month · messages in / out</small><b>${M.received || 0} / ${M.sent || 0}</b></div><div class="kpi ${M.templates ? 'warn' : ''}"><small>This month · template messages</small><b>${M.templates || 0}</b></div></div>
+    ${rows.length ? `<div class="tw"><table class="t"><tr><th>Day</th><th class="r">Messages in</th><th class="r">AI replies</th><th class="r">Sent</th><th class="r">Templates</th><th class="r">Tokens in / out</th><th class="r">AI cost</th></tr>${rows.slice(0, 31).map(u => `<tr><td>${fmtD(u.day)}</td><td class="r">${u.received || 0}</td><td class="r">${u.calls || 0}</td><td class="r">${u.sent || 0}</td><td class="r">${u.templates || 0}</td><td class="r">${(u.inTok || 0).toLocaleString()} / ${(u.outTok || 0).toLocaleString()}</td><td class="r">${usd(cost(u))}<br><span class="small muted">${myr(cost(u))}</span></td></tr>`).join('')}</table></div>` : '<p class="muted small">No usage yet.</p>'}
+    <form id="priceF" style="display:flex;gap:8px;flex-wrap:wrap;align-items:end;margin-top:10px">
+      <div><label>Claude input, USD per 1M tokens</label><input name="aiPriceIn" type="number" step="any" value="${pin}" style="max-width:120px"></div>
+      <div><label>Claude output, USD per 1M tokens</label><input name="aiPriceOut" type="number" step="any" value="${pout}" style="max-width:120px"></div>
+      <div><label>1 USD = RM (edit to today's rate)</label><input name="usdRm" type="number" step="any" value="${fx}" style="max-width:110px"></div><button class="btn s">Save</button></form>
+    <p class="small muted">AI cost is an estimate from the tokens Claude reports (your exact bill: console.anthropic.com → Usage; 8% Malaysian service tax is added there). WhatsApp: replying within 24 hours of the customer's last message is free; template messages you start (e.g. "Send hello", marketing) are charged by Meta, see WhatsApp Manager → Insights / Billing. Cloudflare stays on the free plan.</p>`;
+  $('#priceF').onsubmit = e => { e.preventDefault(); const f = formData(e.target); Object.keys(f).forEach(k => db.settings[k] = +f[k] || 0); save(); toast('Saved'); waUsage(); };
+}
 function waChat(wa) {
   const c = (db.wachats || []).find(x => x.wa === wa);
   if (!c) { $('#main').innerHTML = '<p class="muted">Chat not found. <a href="#/whatsapp">Back</a></p>'; return; }
