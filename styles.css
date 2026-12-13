@@ -94,3 +94,10 @@ textarea{min-height:70px;resize:vertical}
   body{background:#fff}.no-print,.side{display:none!important}main{padding:0;max-width:none}
   .doc{box-shadow:none;margin:0;width:210mm;min-height:297mm}
 }
+
+/* WhatsApp chat */
+.chat{display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow:auto;padding:12px;background:#efeae2;border-radius:10px}
+.bub{max-width:78%;padding:8px 11px;border-radius:10px;font-size:14px;line-height:1.45;white-space:pre-wrap;word-wrap:break-word;box-shadow:0 1px 1px rgba(0,0,0,.08)}
+.bub.in{background:#fff;align-self:flex-start;border-top-left-radius:2px}
+.bub.out{background:#d9fdd3;align-self:flex-end;border-top-right-radius:2px}
+.bub small{display:block;margin-top:4px;font-size:11px;color:#667781}

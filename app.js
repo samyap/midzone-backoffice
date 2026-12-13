@@ -20,7 +20,7 @@ function load() {
   try { db = JSON.parse(localStorage.getItem(KEY)); } catch (e) { db = null; }
   if (!db) db = clone(window.MZ_DEFAULTS);
   db.settings = { ...window.MZ_DEFAULTS.settings, ...(db.settings || {}) };
-  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects', 'demoviews'].forEach(k => db[k] = db[k] || []);
+  ['clients', 'quotes', 'invoices', 'receipts', 'services', 'prospects', 'demoviews', 'wachats'].forEach(k => db[k] = db[k] || []);
   // Google Maps data rule: prospects never contacted are removed after 30 days.
   const cutoff = addDays(today(), -30);
   db.prospects = db.prospects.filter(p => p.status !== 'Found' || (p.found || today()) >= cutoff);
@@ -125,6 +125,7 @@ function render() {
   const [, r, a, b] = (location.hash || '#/dashboard').split('/').map(decodeURIComponent);
   $$('#nav a').forEach(x => x.classList.toggle('on', x.dataset.r === r || (r === 'print' && x.dataset.r === a + 's')));
   (routes[r] || routes.dashboard)(a, b);
+  if (typeof waNavBadge === 'function') waNavBadge();
   window.scrollTo(0, 0);
 }
 window.addEventListener('hashchange', render);
@@ -801,7 +802,9 @@ const demoCell = p => {
 // Every save is pushed to /api/sync; other browsers pull changes every 10 s and on focus.
 // Records are compared with the last synced copy ("shadow"); conflicts: newest change (_u) wins.
 const SYNC = { ver: 0, shadow: {}, timer: null, busy: false, again: false, state: 'idle', last: null, off: false };
-const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug' };
+const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug', wachats: 'wa' };
+// Written only by the server (WhatsApp webhook): this browser reads them but never uploads them.
+const READ_ONLY = new Set(['wachats']);
 const noU = o => JSON.stringify({ ...o, _u: undefined });
 function syncLoad() {
   try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started; } } catch (e) {}
@@ -861,9 +864,10 @@ async function api(method, body, q = '') {
 async function push() {
   const cur = collect(), changes = [], now = Date.now();
   Object.entries(cur).forEach(([k, { coll, id, rec }]) => {
+    if (READ_ONLY.has(coll)) return;
     if (SYNC.shadow[k] !== noU(rec)) { if (!rec._u) rec._u = now; changes.push({ k, coll, id, data: rec, u: rec._u }); }
   });
-  Object.keys(SYNC.shadow).forEach(k => { if (!cur[k]) { const [coll, ...rest] = k.split('/'); changes.push({ k, coll, id: rest.join('/'), deleted: true, u: now }); } });
+  Object.keys(SYNC.shadow).forEach(k => { if (!cur[k]) { const [coll, ...rest] = k.split('/'); if (READ_ONLY.has(coll)) return; changes.push({ k, coll, id: rest.join('/'), deleted: true, u: now }); } });
   if (!changes.length) return;
   localSave();
   for (let i = 0; i < changes.length; i += 400) {
@@ -910,6 +914,90 @@ function startSync() {
   window.addEventListener('focus', () => { if (!SYNC.off) syncNow(); });
   document.addEventListener('visibilitychange', () => { if (!document.hidden && !SYNC.off) syncNow(); });
   window.addEventListener('online', () => { SYNC.off = false; syncNow(); });
+}
+
+
+// ---------------- WhatsApp AI (phase 2) ----------------
+// Incoming WhatsApp messages arrive at functions/api/public/wa.js (Meta webhook). Claude answers questions about
+// Midzone's services; when someone wants to buy, meet or talk to a person, the chat turns 🔥 and the AI stops so
+// Sam takes over. Sam's replies from here go through functions/api/wa.js. Chats are read-only in the browser.
+// The server refuses to send from protected numbers (014-655 1155 stays on the WhatsApp Business app until Sam decides).
+const WA_STATUS = { new: ['New', 'blue'], ai: ['AI replying', 'green'], hot: ['🔥 Your turn', 'red'], sam: ['You (AI paused)', 'amber'], done: ['Done', ''], stop: ['Do not message', ''] };
+const waHot = () => (db.wachats || []).filter(c => c.status === 'hot').length;
+async function waApi(body) {
+  const r = await fetch('api/wa', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body), cache: 'no-store' });
+  let j = {}; try { j = await r.json(); } catch (e) {}
+  if (!r.ok) throw new Error(j.message || j.error || 'Error ' + r.status);
+  return j;
+}
+const fmtT = t => t ? new Date(t).toLocaleString('en-GB', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) : '';
+function waNavBadge() { const a = $('#nav a[data-r="whatsapp"]'); if (a) a.innerHTML = '💬 WhatsApp AI' + (waHot() ? ` <span class="pill red">${waHot()}</span>` : ''); }
+routes.whatsapp = (a, b) => {
+  if (a === 'chat') return waChat(b);
+  const s = S(), list = [...(db.wachats || [])].sort((x, y) => (y.status === 'hot') - (x.status === 'hot') || (y.last || 0) - (x.last || 0));
+  $('#main').innerHTML = `<div class="bar"><h1>💬 WhatsApp AI</h1>
+    <label class="btn" style="margin:0;gap:8px;display:inline-flex;align-items:center"><input type="checkbox" id="aiOn" ${s.waAi !== false ? 'checked' : ''}> AI replies on</label></div>
+  <div class="card" id="setup"><h2>Connection</h2><p class="muted small">Checking…</p></div>
+  <div class="card"><h2>Chats</h2>${list.length ? `<div class="tw"><table class="t"><tr><th>Customer</th><th>Last message</th><th>Status</th><th>When</th><th></th></tr>${list.map(c => { const m = (c.msgs || []).at(-1) || {};
+    return `<tr><td><b>${esc(c.name || '+' + c.wa)}</b><div class="small muted">+${esc(c.wa)}</div>${c.summary ? `<div class="small" style="color:var(--teal)">${esc(c.summary)}</div>` : ''}</td>
+    <td class="small">${m.d === 'out' ? (m.by === 'ai' ? '🤖 ' : '🧑 ') : ''}${esc((m.text || '').slice(0, 90))}${c.unread ? ` <span class="pill blue">${c.unread} new</span>` : ''}${c.error ? `<div class="small" style="color:#b91c1c">⚠ ${esc(c.error)}</div>` : ''}</td>
+    <td>${pill(WA_STATUS[c.status] || WA_STATUS.new)}</td><td class="small">${fmtT(c.last)}</td><td><a class="btn s p" href="#/whatsapp/chat/${esc(c.wa)}">Open</a></td></tr>`; }).join('')}</table></div>` : '<p class="muted">No chats yet. Once the test number is connected, send it a WhatsApp from your own phone.</p>'}</div>
+  <div class="card"><h2>🧪 Try the AI (nothing is sent to WhatsApp)</h2>
+    <div id="tryLog" class="chat" style="max-height:340px"></div>
+    <form id="tryF" style="display:flex;gap:8px;margin-top:10px"><input name="t" placeholder="Type like a customer, e.g. Hi, how much for a website?" style="flex:1" autocomplete="off"><button class="btn p">Ask</button><button type="button" class="btn" id="tryClear">Clear</button></form></div>
+  <form class="card" id="aiSet"><h2>AI settings</h2><div class="form">
+    ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
+    ${field('Extra notes for the AI (facts, rules, things it must not say)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
+  </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
+  $('#aiOn').onchange = e => { db.settings.waAi = e.target.checked; save(); toast(e.target.checked ? 'AI replies on' : 'AI replies off: new messages wait for you'); };
+  $('#aiSet').onsubmit = e => { e.preventDefault(); Object.assign(db.settings, formData(e.target)); save(); toast('Saved'); };
+  // connection check
+  waApi({ action: 'check' }).then(j => {
+    const sec = j.secrets || {}, miss = Object.keys(sec).filter(k => !sec[k]), sd = j.sender || {};
+    $('#setup').innerHTML = `<h2>Connection</h2>
+      <p>${sd.ok ? `✅ Sending from <b>${esc(sd.number)}</b> (${esc(sd.name || '')})` : sd.protected ? `⛔ <b>${esc(sd.number)}</b> is a protected number. Nothing is sent from it.` : `⚪ Not connected yet${sd.reason ? `: <span class="small">${esc(sd.reason)}</span>` : ''}`}</p>
+      <p class="small">${miss.length ? `Missing secrets in Cloudflare: <b>${miss.join(', ')}</b>` : '✅ All secrets set'} · AI model ${esc(j.model)}</p>
+      <p class="small muted">Webhook URL for Meta: <code>${esc(j.webhook)}</code> · fields: messages</p>`;
+  }).catch(e => { $('#setup').innerHTML = `<h2>Connection</h2><p class="muted small">Could not check: ${esc(e.message)}</p>`; });
+  // try box
+  const hist = [], log = $('#tryLog');
+  const drawTry = () => { log.innerHTML = hist.map(m => `<div class="bub ${m.d}">${esc(m.text)}${m.meta ? `<small>${esc(m.meta)}</small>` : ''}</div>`).join('') || '<p class="muted small">Test how the AI answers before real customers use it.</p>'; log.scrollTop = 1e6; };
+  drawTry();
+  $('#tryClear').onclick = () => { hist.length = 0; drawTry(); };
+  $('#tryF').onsubmit = async e => {
+    e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
+    const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
+    try { const r = await waApi({ action: 'try', text: t, history: before }); hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.summary ? ' · ' + r.summary : ''}` }); }
+    catch (err) { hist.push({ d: 'out', text: '⚠ ' + err.message }); }
+    drawTry();
+  };
+};
+function waChat(wa) {
+  const c = (db.wachats || []).find(x => x.wa === wa);
+  if (!c) { $('#main').innerHTML = '<p class="muted">Chat not found. <a href="#/whatsapp">Back</a></p>'; return; }
+  const who = [...db.prospects, ...db.clients].find(p => p.phone && waLink(p.phone, '').includes('/' + wa + '?'));
+  $('#main').innerHTML = `<div class="bar"><h1>${esc(c.name || '+' + c.wa)}</h1>${pill(WA_STATUS[c.status] || WA_STATUS.new)}<a class="btn" href="#/whatsapp">← All chats</a></div>
+  ${c.summary ? `<div class="notice">${c.status === 'hot' ? '🔥 ' : ''}${esc(c.summary)}</div>` : ''}
+  ${who ? `<p class="small">In your records: <b>${esc(who.name)}</b> ${who.demo && who.demo.slug ? `· demo <a target="_blank" href="${esc(demoLink(who.demo))}">${esc(demoLink(who.demo))}</a>` : ''}</p>` : ''}
+  <div class="card"><div class="chat" id="log">${(c.msgs || []).map(m => `<div class="bub ${m.d}">${esc(m.text)}<small>${m.d === 'out' ? (m.by === 'ai' ? '🤖 AI · ' : '🧑 You · ') : ''}${fmtT(m.t)}</small></div>`).join('')}</div>
+    ${c.status === 'stop' ? '<p class="muted small">This person asked not to be messaged. Replying is switched off.</p>' : `<form id="rf" style="display:flex;gap:8px;margin-top:10px"><textarea name="t" rows="2" style="flex:1" placeholder="Your reply (the AI pauses for this chat when you reply)"></textarea><button class="btn p">Send</button></form>`}
+    <p style="display:flex;gap:8px;flex-wrap:wrap;margin-top:10px">
+      ${c.status !== 'ai' && c.status !== 'stop' ? '<button class="btn" data-st="ai">🤖 Let AI reply again</button>' : ''}${c.status === 'ai' || c.status === 'new' ? '<button class="btn" data-st="sam">✋ Pause AI (I\'ll reply)</button>' : ''}
+      ${c.status !== 'done' && c.status !== 'stop' ? '<button class="btn" data-st="done">✅ Mark done</button>' : ''}${c.status !== 'stop' ? '<button class="btn d" data-st="stop">🚫 Do not message again</button>' : ''}
+      <a class="btn" target="_blank" rel="noopener" href="https://wa.me/${esc(c.wa)}">Open in WhatsApp</a></p></div>`;
+  const log = $('#log'); log.scrollTop = 1e6;
+  if (c.unread) waApi({ action: 'read', wa }).catch(() => {});
+  const rf = $('#rf');
+  if (rf) rf.onsubmit = async e => {
+    e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return;
+    const btn = e.target.querySelector('button'); btn.disabled = true;
+    try { await waApi({ action: 'send', wa, text: t }); e.target.t.value = ''; toast('Sent'); syncNow(); } catch (err) { alert('Not sent: ' + err.message); }
+    btn.disabled = false;
+  };
+  $$('[data-st]').forEach(bt => bt.onclick = async () => {
+    if (bt.dataset.st === 'stop' && !confirm('Never message this person again (AI and you)?')) return;
+    try { await waApi({ action: 'status', wa, status: bt.dataset.st }); toast('Updated'); syncNow(); } catch (err) { alert(err.message); }
+  });
 }
 
 // ---------------- Start ----------------

@@ -76,6 +76,21 @@ That's all: the demo pages read their details from `go.midzone.lifestyle/api/pub
 
 To add another main demo (e.g. salon): add `personalize.js` + a `window.MZ_DEMO` settings block to that demo site (copy from demo-bengkel), then add a line to `DEMO_TEMPLATES` in `app.js`.
 
+## WhatsApp AI (phase 2, test number first)
+
+Page **💬 WhatsApp AI**. Customers message the business number → Meta sends it to `functions/api/public/wa.js` (webhook on `go.midzone.lifestyle/api/public/wa`, every request checked with Meta's signature) → Claude (Haiku) answers questions about Midzone's services from the Price List and company details → reply sent back through Meta. When someone wants to buy, meet or talk to a person the chat turns 🔥, the AI stops and you take over (reply from the chat page; optional WhatsApp alert to your own number). "Stop" ends the AI for that chat for good. 🧪 *Try the AI* answers without sending anything.
+
+Rules built in: the AI only does Midzone customer support and sales (WhatsApp does not allow general-purpose chatbots), replies in the customer's language, never invents prices or discounts, says it is an AI assistant if asked. **Protected numbers:** the server looks up the number behind `WA_PHONE_ID` and refuses to send anything if it is 014-655 1155 (`WA_PROTECTED`, default `60146551155`), so the WhatsApp Business app number cannot be touched by mistake.
+
+Setup (Meta app **Midzone AI Assistant**, App ID 1936270954227651, portfolio Yap Ks):
+1. developers.facebook.com → the app → WhatsApp → API Setup: note the **test number's Phone number ID**, add your own phone as a test recipient.
+2. Business settings → System users → add an admin system user → assign the app + the test WhatsApp account → generate a token with `whatsapp_business_messaging` and `whatsapp_business_management` (no expiry).
+3. Cloudflare → Pages → `midzone-backoffice` → Settings → Variables and Secrets (Production), as **Secrets**: `WA_TOKEN`, `WA_PHONE_ID`, `WA_APP_SECRET` (App settings → Basic → App secret), `WA_VERIFY_TOKEN` (any long random text you choose), `ANTHROPIC_API_KEY`. Redeploy.
+4. Meta app → WhatsApp → Configuration → Webhook: callback `https://go.midzone.lifestyle/api/public/wa`, verify token = the same `WA_VERIFY_TOKEN` → Verify and save → subscribe to **messages**.
+5. Back office → 💬 WhatsApp AI should show "✅ Sending from +1 555…". Send a WhatsApp to the test number from your phone.
+
+Chats are stored in D1 (`wachats`), written only by the server; the browser reads them through the normal sync and never uploads them.
+
 ## Run locally
 
 Open `index.html` in Chrome, or run `python -m http.server` in this folder and go to http://localhost:8000.

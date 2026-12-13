@@ -1,0 +1,58 @@
+// Cloudflare Pages Function: /api/wa  (back office only, behind Cloudflare Access)
+// POST { action: 'check' }                       -> which secrets are set + which number we send from (must not be a protected one)
+// POST { action: 'send',   wa, text }            -> Sam replies from the back office; the AI pauses for that chat
+// POST { action: 'status', wa, status }          -> 'ai' (resume AI), 'sam' (pause AI), 'done', 'stop' (never message again)
+// POST { action: 'read',   wa }                  -> clear the unread count
+// POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
+
+import { getRec, putRec, senderInfo, sendText, askAI, MAX_MSGS } from './public/wa.js';
+
+const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
+
+export async function onRequestPost({ request, env }) {
+  if (!request.headers.get('Cf-Access-Jwt-Assertion') && env.REQUIRE_ACCESS !== 'false') return json({ error: 'not_logged_in' }, 401);
+  if (!env.DB) return json({ error: 'not_configured', message: 'Database not connected.' }, 503);
+  let b; try { b = await request.json(); } catch (e) { return json({ error: 'bad_request' }, 400); }
+
+  if (b.action === 'check') {
+    const set = k => !!env[k];
+    const out = { secrets: { WA_TOKEN: set('WA_TOKEN'), WA_PHONE_ID: set('WA_PHONE_ID'), WA_APP_SECRET: set('WA_APP_SECRET'), WA_VERIFY_TOKEN: set('WA_VERIFY_TOKEN'), ANTHROPIC_API_KEY: set('ANTHROPIC_API_KEY') },
+      model: env.AI_MODEL || 'claude-haiku-5-5', webhook: 'https://' + String(env.SHORT_HOST || 'go.midzone.lifestyle').split(',')[0].trim() + '/api/public/wa' };
+    try { globalThis.__mzSender = null; out.sender = await senderInfo(env); } catch (e) { out.sender = { ok: false, reason: e.message }; }
+    return json(out);
+  }
+
+  if (b.action === 'try') {
+    const history = (Array.isArray(b.history) ? b.history : []).slice(-20).map(m => ({ d: m.d === 'out' ? 'out' : 'in', text: String(m.text || '').slice(0, 2000) }));
+    history.push({ d: 'in', text: String(b.text || '').slice(0, 2000) });
+    try { return json(await askAI(env, msisdn(b.wa || '0'), history)); } catch (e) { return json({ error: 'ai', message: e.message }, 502); }
+  }
+
+  const wa = msisdn(b.wa);
+  if (!wa) return json({ error: 'bad_request' }, 400);
+  const chat = await getRec(env, 'wachats', wa);
+  if (!chat) return json({ error: 'not_found' }, 404);
+
+  if (b.action === 'send') {
+    const text = String(b.text || '').trim();
+    if (!text) return json({ error: 'empty' }, 400);
+    if (chat.status === 'stop') return json({ error: 'stopped', message: 'This person asked not to be messaged.' }, 409);
+    try {
+      const r = await sendText(env, wa, text);
+      chat.msgs.push({ id: r.messages?.[0]?.id, d: 'out', by: 'sam', t: Date.now(), text });
+      chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.status = 'sam'; chat.last = Date.now(); chat.unread = 0; chat.error = '';
+      await putRec(env, 'wachats', wa, chat);
+      return json({ ok: true });
+    } catch (e) { return json({ error: 'send', message: e.message }, 502); }
+  }
+  if (b.action === 'status') {
+    if (!['ai', 'sam', 'done', 'stop'].includes(b.status)) return json({ error: 'bad_status' }, 400);
+    chat.status = b.status; chat.unread = 0;
+    await putRec(env, 'wachats', wa, chat);
+    return json({ ok: true });
+  }
+  if (b.action === 'read') { chat.unread = 0; await putRec(env, 'wachats', wa, chat); return json({ ok: true }); }
+  return json({ error: 'unknown_action' }, 400);
+}
+export const onRequest = () => json({ error: 'method_not_allowed' }, 405);

@@ -1,0 +1,241 @@
+// Cloudflare Pages Function: /api/public/wa  (WhatsApp Cloud API webhook, public, reached via go.midzone.lifestyle)
+//
+// GET  : Meta's one-time webhook check (hub.verify_token must equal WA_VERIFY_TOKEN).
+// POST : incoming WhatsApp messages. Every request must carry Meta's signature (X-Hub-Signature-256, signed with WA_APP_SECRET).
+//
+// Safety:
+//  - Only events for WA_PHONE_ID are handled; anything for another number is ignored.
+//  - Before sending anything, the number behind WA_PHONE_ID is looked up. If it is a protected number
+//    (WA_PROTECTED, default 60146551155 = the WhatsApp Business app number), nothing is ever sent.
+//  - The AI answers only about Midzone Lifestyle (customer support / sales); it never acts as a general chatbot.
+//  - "stop" / "unsubscribe" etc. ends the AI for that chat for good.
+//
+// Secrets (Cloudflare → Pages → Settings → Variables and Secrets):
+//   WA_TOKEN, WA_PHONE_ID, WA_APP_SECRET, WA_VERIFY_TOKEN, ANTHROPIC_API_KEY   (optional: AI_MODEL, WA_GRAPH_VERSION, WA_PROTECTED)
+
+const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
+const digits = s => String(s || '').replace(/\D/g, '');
+const msisdn = s => { let d = digits(s); if (d.startsWith('0')) d = '6' + d; return d; };
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+export const graph = env => `https://graph.facebook.com/${env.WA_GRAPH_VERSION || 'v23.0'}`;
+export const MAX_MSGS = 80;
+
+// ---------- storage: same "records" table the back office syncs from ----------
+async function ensureTable(env) {
+  if (globalThis.__mzTable) return;
+  await env.DB.batch([
+    env.DB.prepare('CREATE TABLE IF NOT EXISTS records (coll TEXT NOT NULL, id TEXT NOT NULL, data TEXT, u INTEGER NOT NULL DEFAULT 0, deleted INTEGER NOT NULL DEFAULT 0, ver INTEGER NOT NULL, PRIMARY KEY (coll, id))'),
+    env.DB.prepare('CREATE INDEX IF NOT EXISTS records_ver ON records (ver)'),
+  ]);
+  globalThis.__mzTable = true;
+}
+export async function getRec(env, coll, id) {
+  await ensureTable(env);
+  const r = await env.DB.prepare('SELECT data FROM records WHERE coll = ? AND id = ? AND deleted = 0').bind(coll, id).first();
+  return r ? JSON.parse(r.data || 'null') : null;
+}
+export async function putRec(env, coll, id, data) {
+  await ensureTable(env);
+  data._u = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO records (coll, id, data, u, deleted, ver) VALUES (?1, ?2, ?3, ?4, 0, (SELECT COALESCE(MAX(ver), 0) + 1 FROM records))
+     ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, u = excluded.u, deleted = 0, ver = excluded.ver`
+  ).bind(coll, id, JSON.stringify(data), data._u).run();
+}
+async function allRecs(env, coll) {
+  await ensureTable(env);
+  const { results } = await env.DB.prepare('SELECT data FROM records WHERE coll = ? AND deleted = 0').bind(coll).all();
+  return results.map(r => JSON.parse(r.data || 'null')).filter(Boolean);
+}
+
+// ---------- the number we send from: must never be a protected number ----------
+export async function senderInfo(env) {
+  if (!env.WA_TOKEN || !env.WA_PHONE_ID) return { ok: false, reason: 'WA_TOKEN or WA_PHONE_ID not set' };
+  const c = globalThis.__mzSender;
+  if (c && c.id === env.WA_PHONE_ID && Date.now() - c.at < 3600e3) return c.info;
+  const r = await fetch(`${graph(env)}/${env.WA_PHONE_ID}?fields=display_phone_number,verified_name,quality_rating`, { headers: { authorization: 'Bearer ' + env.WA_TOKEN } });
+  const j = await r.json().catch(() => ({}));
+  let info;
+  if (!r.ok) info = { ok: false, reason: (j.error && j.error.message) || 'Meta said ' + r.status };
+  else {
+    const num = digits(j.display_phone_number), prot = String(env.WA_PROTECTED || '60146551155').split(',').map(msisdn).filter(Boolean);
+    const blocked = prot.some(p => num === p || num.endsWith(p.replace(/^60/, '')));
+    info = { ok: !blocked, number: j.display_phone_number, name: j.verified_name, quality: j.quality_rating, protected: blocked,
+      reason: blocked ? 'This phone number ID belongs to a protected number. Nothing will be sent from it.' : '' };
+  }
+  globalThis.__mzSender = { id: env.WA_PHONE_ID, at: Date.now(), info };
+  return info;
+}
+export async function waCall(env, body) {
+  const s = await senderInfo(env);
+  if (!s.ok) throw new Error(s.reason || 'sender not ready');
+  const r = await fetch(`${graph(env)}/${env.WA_PHONE_ID}/messages`, {
+    method: 'POST', headers: { authorization: 'Bearer ' + env.WA_TOKEN, 'content-type': 'application/json' },
+    body: JSON.stringify({ messaging_product: 'whatsapp', ...body }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && (j.error.error_user_msg || j.error.message)) || 'send failed ' + r.status);
+  return j;
+}
+export const sendText = (env, to, text) => waCall(env, { recipient_type: 'individual', to: msisdn(to), type: 'text', text: { preview_url: true, body: String(text).slice(0, 4000) } });
+
+// ---------- the AI (Claude): Midzone customer support & sales only ----------
+async function context(env, wa) {
+  const [settings, services, prospects, clients] = await Promise.all([
+    getRec(env, 'settings', 'main'), allRecs(env, 'services'), allRecs(env, 'prospects'), allRecs(env, 'clients'),
+  ]);
+  const same = p => p && p.phone && msisdn(p.phone) === wa;
+  return { s: settings || {}, services, who: prospects.find(same) || clients.find(same) || null };
+}
+function systemPrompt({ s, services, who }) {
+  const price = services.filter(x => x && x.name).map(x => `- ${x.name}: RM${x.price}/${x.unit}. ${x.desc || ''}`).join('\n');
+  const demo = who && who.demo && who.demo.slug ? `${(s.demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/')}${who.demo.slug}` : '';
+  return `You are the WhatsApp assistant of ${s.brand || 'Midzone Lifestyle'} (${s.regName || 'MIDZONE ONLINE STORE'}), a Malaysian studio run by ${s.preparedBy || 'Sam'}.
+We build animated business websites, AI website chat and automation, e-commerce setup (Shopee/Lazada/TikTok Shop) and social media content for small businesses.
+
+Your job (customer support and sales for this business only):
+- Answer questions about our services, prices, timeline and how we work, using ONLY the price list and facts below.
+- If they got a free sample website from us, help them with it and invite them to a short call or meeting.
+- When they want to buy, want a quotation, want to meet or call, or ask for a human, hand over to ${(s.preparedBy || 'Sam').split(' ')[0]}.
+- You are not a general assistant: politely decline anything unrelated to our services (homework, general questions, coding, other companies) in one sentence and steer back.
+
+How to write:
+- WhatsApp style: short, warm, natural, 1–3 sentences, no markdown, no bullet lists, at most one emoji.
+- Reply in the customer's language (English, Bahasa Melayu or 中文; match Manglish/rojak naturally).
+- Never invent prices, discounts, deadlines or features. Never promise results. If unsure, say ${(s.preparedBy || 'Sam').split(' ')[0]} will confirm.
+- Launch offer for a premium website: ${s.demoOffer || 'RM499'} (normal price RM1,499), first 10 clients. Do not give other discounts.
+- If asked whether you are a bot or a person: say honestly you are ${s.brand || 'Midzone'}'s AI assistant and ${(s.preparedBy || 'Sam').split(' ')[0]} can join any time.
+- If they say stop / not interested / don't message: apologise briefly, confirm we won't message again.
+${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
+Facts: phone/WhatsApp ${s.phone || '014-655 1155'}, email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, based in Kuala Lumpur. Deposit ${s.depositPct || 50}% to start (full payment if total ≤ RM${s.fullPayLimit || 500}). ${s.sstNote || ''}
+
+Price list:
+${price || '(not loaded: say Sam will send the price list)'}
+${who ? `\nThis customer is in our records: ${who.name || ''}${who.category ? ' (' + who.category + ')' : ''}${who.address ? ', ' + who.address : ''}.${demo ? ` Their free sample website: ${demo}` : ''}` : ''}
+
+Answer with ONLY a JSON object, no other text:
+{"reply": "<message to send>", "intent": "none|question|interested|buy|meet|human|stop|off_topic", "summary": "<one line in English for Sam: who they are and what they want>"}
+Use intent "buy" when they want to go ahead or ask for a quotation/invoice/payment details, "meet" for a call or meeting, "human" when they ask for a person or are upset.`;
+}
+function toClaude(msgs) {
+  const out = [];
+  for (const m of msgs.slice(-24)) {
+    const role = m.d === 'in' ? 'user' : 'assistant', text = m.text || '';
+    if (!text) continue;
+    if (out.length && out.at(-1).role === role) out.at(-1).content += '\n' + text; else out.push({ role, content: text });
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  return out;
+}
+export async function askAI(env, wa, msgs) {
+  if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not set');
+  const ctx = await context(env, wa);
+  const r = await fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 500, system: systemPrompt(ctx), messages: toClaude(msgs) }),
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error((j.error && j.error.message) || 'AI error ' + r.status);
+  const text = (j.content || []).map(c => c.text || '').join('').trim();
+  let out;
+  try { out = JSON.parse(text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)); } catch (e) { out = { reply: text, intent: 'none', summary: '' }; }
+  out.reply = String(out.reply || '').trim();
+  out.intent = String(out.intent || 'none');
+  return out;
+}
+
+// ---------- incoming messages ----------
+const textOf = m => m.type === 'text' ? m.text.body
+  : m.type === 'button' ? m.button.text
+  : m.type === 'interactive' ? (m.interactive.button_reply || m.interactive.list_reply || {}).title
+  : m.type === 'reaction' ? `[reacted ${m.reaction.emoji || ''}]`
+  : `[${m.type}${m[m.type] && m[m.type].caption ? ': ' + m[m.type].caption : ''}]`;
+const HOT = new Set(['buy', 'meet', 'human']);
+
+async function onMessage(env, value, m) {
+  const wa = msisdn(m.from), name = ((value.contacts || []).find(c => msisdn(c.wa_id) === wa) || {}).profile?.name || '';
+  let chat = await getRec(env, 'wachats', wa) || { wa, name, status: 'new', msgs: [], created: Date.now() };
+  if (chat.msgs.some(x => x.id === m.id)) return;                         // Meta can deliver twice
+  chat.name = name || chat.name;
+  chat.msgs.push({ id: m.id, d: 'in', t: Number(m.timestamp) * 1000 || Date.now(), text: textOf(m) || '' });
+  chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = chat.lastIn = Date.now(); chat.unread = (chat.unread || 0) + 1;
+  await putRec(env, 'wachats', wa, chat);
+
+  const settings = await getRec(env, 'settings', 'main') || {};
+  const aiOn = settings.waAi !== false && ['new', 'ai'].includes(chat.status) && m.type !== 'reaction';
+  if (!aiOn) return;
+  const sender = await senderInfo(env).catch(e => ({ ok: false, reason: e.message }));
+  if (!sender.ok) { chat.error = 'Not sending: ' + (sender.reason || 'sender not ready'); await putRec(env, 'wachats', wa, chat); return; }
+  try { await waCall(env, { status: 'read', message_id: m.id, typing_indicator: { type: 'text' } }); } catch (e) {}
+
+  let ai;
+  try { ai = await askAI(env, wa, chat.msgs); }
+  catch (e) { chat = await getRec(env, 'wachats', wa) || chat; chat.error = 'AI: ' + e.message; await putRec(env, 'wachats', wa, chat); return; }
+
+  await sleep(Math.min(6000, 1500 + ai.reply.length * 25));               // reply at a human pace
+  chat = await getRec(env, 'wachats', wa) || chat;
+  if (!['new', 'ai'].includes(chat.status)) return;                         // Sam took over meanwhile
+  try {
+    if (ai.reply) {
+      const sent = await sendText(env, wa, ai.reply);
+      chat.msgs.push({ id: sent.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text: ai.reply });
+    }
+    chat.error = '';
+  } catch (e) { chat.error = 'Send: ' + e.message; }
+  chat.intent = ai.intent; chat.summary = ai.summary || chat.summary || '';
+  chat.status = ai.intent === 'stop' ? 'stop' : HOT.has(ai.intent) ? 'hot' : 'ai';
+  if (chat.status === 'hot') chat.hotAt = Date.now();
+  chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = Date.now();
+  await putRec(env, 'wachats', wa, chat);
+
+  if (chat.status === 'hot' && settings.waNotify && msisdn(settings.waNotify) !== wa) {
+    const label = { buy: 'wants to BUY', meet: 'wants to MEET / call', human: 'asked for you' }[ai.intent];
+    try { await sendText(env, settings.waNotify, `🔥 ${chat.name || '+' + wa} ${label}\n${chat.summary}\nOpen the back office → WhatsApp AI to reply.`); } catch (e) {}
+  }
+}
+// Sam replied from the WhatsApp Business app (coexistence): pause the AI for that chat.
+async function onEcho(env, e) {
+  const wa = msisdn(e.to); if (!wa) return;
+  const chat = await getRec(env, 'wachats', wa) || { wa, name: '', msgs: [], created: Date.now() };
+  if (e.id && chat.msgs.some(x => x.id === e.id)) return;
+  chat.msgs.push({ id: e.id, d: 'out', by: 'sam', t: Number(e.timestamp) * 1000 || Date.now(), text: textOf(e) || '' });
+  chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.status = chat.status === 'stop' ? 'stop' : 'sam'; chat.last = Date.now();
+  await putRec(env, 'wachats', wa, chat);
+}
+
+async function handle(env, body) {
+  for (const entry of body.entry || []) for (const ch of entry.changes || []) {
+    const v = ch.value || {};
+    if (!v.metadata || String(v.metadata.phone_number_id) !== String(env.WA_PHONE_ID)) continue;   // not our number: ignore
+    if (ch.field === 'messages') for (const m of v.messages || []) await onMessage(env, v, m);
+    if (ch.field === 'smb_message_echoes') for (const e of v.message_echoes || []) await onEcho(env, e);
+  }
+}
+
+async function validSignature(raw, header, secret) {
+  if (!secret || !header || !header.startsWith('sha256=')) return false;
+  const key = await crypto.subtle.importKey('raw', new TextEncoder().encode(secret), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
+  const mac = new Uint8Array(await crypto.subtle.sign('HMAC', key, new TextEncoder().encode(raw)));
+  const hex = [...mac].map(b => b.toString(16).padStart(2, '0')).join(''), got = header.slice(7);
+  if (hex.length !== got.length) return false;
+  let diff = 0; for (let i = 0; i < hex.length; i++) diff |= hex.charCodeAt(i) ^ got.charCodeAt(i);
+  return diff === 0;
+}
+
+export async function onRequestGet({ request, env }) {
+  const q = new URL(request.url).searchParams;
+  if (q.get('hub.mode') === 'subscribe' && env.WA_VERIFY_TOKEN && q.get('hub.verify_token') === env.WA_VERIFY_TOKEN)
+    return new Response(q.get('hub.challenge') || '', { headers: { 'content-type': 'text/plain' } });
+  return new Response('Forbidden', { status: 403 });
+}
+export async function onRequestPost(ctx) {
+  const { request, env } = ctx;
+  const raw = await request.text();
+  if (!(await validSignature(raw, request.headers.get('x-hub-signature-256'), env.WA_APP_SECRET))) return new Response('Bad signature', { status: 401 });
+  if (!env.DB) return new Response('ok');
+  let body; try { body = JSON.parse(raw); } catch (e) { return new Response('ok'); }
+  ctx.waitUntil(handle(env, body).catch(e => console.log('wa webhook', e && e.message)));
+  return new Response('ok');
+}
+export const onRequest = () => json({ error: 'method_not_allowed' }, 405);
