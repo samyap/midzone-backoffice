@@ -167,8 +167,9 @@ Reply techniques (follow these):
 ${s.waStyle || DEFAULT_STYLE}
 
 Always:
-- ${introNeeded ? `THIS IS THE START OF THE CHAT: your reply must begin by saying, in the customer's language and in one short natural sentence, that you are ${s.brand || 'Midzone'}'s AI assistant and ${first} can take over any time (e.g. "Hi! I'm Midzone Lifestyle's AI assistant, Sam can jump in any time."). Then answer.` : `You already told them you are an AI assistant; don't repeat it unless asked.`}
-- If asked whether you are a bot or a person: say honestly you're ${s.brand || 'Midzone'}'s AI assistant and ${first} can join any time.
+- Your name is ${aiName(s)}. You are an AI assistant and never pretend to be a person.
+- ${introNeeded ? `THIS IS THE START OF THE CHAT: begin your reply with this opening line, in the customer's language, then answer in the same bubble: Chinese "${introOf(s, 'zh')}" / Malay "${introOf(s, 'ms')}" / English "${introOf(s, 'en')}".` : `You already introduced yourself as an AI assistant; don't repeat it unless asked.`}
+- If asked whether you are a bot or a person: say honestly you're ${aiName(s)}, ${s.brand || 'Midzone'}'s AI assistant, and ${first} can join any time.
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
@@ -198,7 +199,11 @@ function toClaude(msgs) {
 // Anthropic's usage policy: a customer-facing chatbot says it is an AI at the start of each chat session.
 // A session starts when we have never replied, or our last reply was more than 24 hours ago.
 export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t || 0) > 24 * 3600e3; };
-const INTRO = { zh: '你好！我是 Midzone Lifestyle 的 AI 助理，Sam 随时可以接手。', ms: 'Hai! Saya pembantu AI Midzone Lifestyle, Sam boleh ambil alih bila-bila masa.', en: "Hi! I'm Midzone Lifestyle's AI assistant, Sam can jump in any time." };
+// The AI's name and opening line: Back office → WhatsApp AI → AI settings ({name} is replaced by the AI's name).
+const aiName = s => String((s && s.aiName) || 'Sera').trim() || 'Sera';
+const INTRO = { zh: '我是 {name}，Midzone 的 AI 助理 😊', ms: 'Saya {name}, pembantu AI Midzone 😊', en: "I'm {name}, Midzone's AI assistant 😊" };
+const introOf = (s, l) => { const t = String((s && s['aiIntro' + l[0].toUpperCase() + l[1]]) || INTRO[l]).split('{name}').join(aiName(s));
+  return /\bAI\b/i.test(t) ? t : t + ' (AI)'; };                                       // the line must always say it is an AI
 const saysAI = t => /\bAI\b|人工智能|机器人|\bbot\b|pembantu AI|assistant/i.test(t);
 const langOf = t => /[\u4e00-\u9fff]/.test(t) ? 'zh' : /\b(saya|boleh|nak|berapa|tak|ke|kedai|untuk|dengan|apa)\b/i.test(t) ? 'ms' : 'en';
 export async function askAI(env, wa, msgs) {
@@ -230,7 +235,7 @@ export async function askAI(env, wa, msgs) {
     .replace(/["}\s]+$/, '').trim();
   if (introNeeded && out.reply && !saysAI(out.reply.split('\n\n')[0])) {                  // the AI forgot: add the line ourselves
     const lastIn = [...(msgs || [])].reverse().find(m => m.d === 'in');
-    out.reply = INTRO[langOf(lastIn ? lastIn.text : '')] + ' ' + out.reply;
+    out.reply = introOf(ctx.s, langOf(lastIn ? lastIn.text : '')) + ' ' + out.reply;
   }
   out.intent = String(out.intent || 'none');
   if (!out.demo || typeof out.demo !== 'object') out.demo = null;
