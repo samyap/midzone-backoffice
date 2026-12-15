@@ -90,6 +90,12 @@ function upgradeAiName() {                                                   // 
   ['aiName', 'aiIntroZh', 'aiIntroMs', 'aiIntroEn'].forEach(k => { if (!db.settings[k]) db.settings[k] = d[k]; });
   db.settings.aiNameVer = 1; return true;
 }
+function upgradeAiStyle5() {                                                 // rule 13: offer e-commerce to product sellers
+  if ((db.settings.aiStyleVer || 0) >= 5) return false;
+  let t = String(db.settings.waStyle || '');
+  if (!/^13\./m.test(t)) t = t.includes("12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).") ? t.replace("12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).", "12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n13. Products = e-commerce chance: if they sell physical products (clothes, food, cakes, baby items, parts, beauty products...), ask once whether they also sell, or want to sell, on Shopee, Lazada or TikTok Shop. If yes, or if they mention marketplaces, stock or online orders, recommend ECM-01 (own online store + Shopee/Lazada/TikTok Shop with stock and orders synced in one system). Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit what they said. Don't push it on service businesses (workshops, consultants, tuition).") : t + '\n' + "13. Products = e-commerce chance: if they sell physical products (clothes, food, cakes, baby items, parts, beauty products...), ask once whether they also sell, or want to sell, on Shopee, Lazada or TikTok Shop. If yes, or if they mention marketplaces, stock or online orders, recommend ECM-01 (own online store + Shopee/Lazada/TikTok Shop with stock and orders synced in one system). Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit what they said. Don't push it on service businesses (workshops, consultants, tuition).";
+  db.settings.waStyle = t; db.settings.aiStyleVer = 5; return true;
+}
 function upgradeAiIntro2() {                                                 // shorter opening line, no company name
   if ((db.settings.aiNameVer || 0) >= 2) return false;
   const O = {"zh": "我是 {name}，Midzone 的 AI 助理 😊", "ms": "Saya {name}, pembantu AI Midzone 😊", "en": "I'm {name}, Midzone's AI assistant 😊"}, N = {"zh": "我是 AI 助理 {name} 😊", "ms": "Saya {name}, pembantu AI 😊", "en": "I'm {name}, an AI assistant 😊"};
@@ -1191,5 +1197,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5()) save(); else localSave(); render(); startSync();
 })();
