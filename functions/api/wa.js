@@ -5,7 +5,8 @@
 // POST { action: 'read',   wa }                  -> clear the unread count
 // POST { action: 'try',    text, history }       -> ask the AI what it would reply; nothing is sent to WhatsApp
 
-import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, aiRespond, MAX_MSGS, DEMO_TEMPLATES, demoUrl } from './public/wa.js';
+import { getRec, putRec, senderInfo, sendText, askAI, waCall, graph, aiRespond, MAX_MSGS, DEMO_TEMPLATES, demoUrl, allRecs, quoteLines, quoteUrl } from './public/wa.js';
+import { total, depositOf } from './public/quote.js';
 
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const msisdn = s => { let d = String(s || '').replace(/\D/g, ''); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -34,6 +35,11 @@ export async function onRequestPost({ request, env }) {
       const ok = r.demo && DEMO_TEMPLATES[String(r.demo.template || '').toLowerCase()] && r.demo.name;
       const fake = ok ? demoUrl(st, String(r.demo.name).toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 20) + '-test') : '';
       r.reply = r.reply.split('{{DEMO_LINK}}').join('').trim();
+      if (r.quote) {                                                         // test: show the quotation it would make, without creating it
+        const services = (await allRecs(env, 'services')), items = quoteLines(r.quote, services), qq = { items, discount: 0 };
+        r.quotePreview = items.length ? { name: r.quote.name, items: items.map(l => `${l.code} ${l.name} x${l.qty} RM${l.price}`), total: total(qq), deposit: depositOf(qq, st) } : null;
+        r.reply = r.reply.split('{{QUOTE_LINK}}').join(items.length && r.quote.name ? quoteUrl(st, 'test') : '').trim();
+      }
       if (ok) { r.intent = 'demo_made'; r.later = { min: +(st.demoDelayMin ?? 15), text: String(r.demo.message || '{{DEMO_LINK}}').split('{{DEMO_LINK}}').join(fake) }; }
       return json(r);
     } catch (e) { return json({ error: 'ai', message: e.message }, 502); }

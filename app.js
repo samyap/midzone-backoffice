@@ -96,6 +96,13 @@ function upgradeAiStyle5() {                                                 // 
   if (!/^13\./m.test(t)) t = t.includes("12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).") ? t.replace("12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).", "12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n13. Products = e-commerce chance: if they sell physical products (clothes, food, cakes, baby items, parts, beauty products...), ask once whether they also sell, or want to sell, on Shopee, Lazada or TikTok Shop. If yes, or if they mention marketplaces, stock or online orders, recommend ECM-01 (own online store + Shopee/Lazada/TikTok Shop with stock and orders synced in one system). Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit what they said. Don't push it on service businesses (workshops, consultants, tuition).") : t + '\n' + "13. Products = e-commerce chance: if they sell physical products (clothes, food, cakes, baby items, parts, beauty products...), ask once whether they also sell, or want to sell, on Shopee, Lazada or TikTok Shop. If yes, or if they mention marketplaces, stock or online orders, recommend ECM-01 (own online store + Shopee/Lazada/TikTok Shop with stock and orders synced in one system). Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit what they said. Don't push it on service businesses (workshops, consultants, tuition).";
   db.settings.waStyle = t; db.settings.aiStyleVer = 5; return true;
 }
+function upgradeAiStyle6() {                                                 // rule 13: e-commerce only when they say they have products to sell
+  if ((db.settings.aiStyleVer || 0) >= 6) return false;
+  const NEW = "13. E-commerce only when it fits: the RM499 Premium Website is a simple website whose WhatsApp button sends orders and enquiries straight to the customer's own phone, and that is enough for most small shops. Don't ask about marketplaces. Bring up our e-commerce service only when the customer says they have their own products to sell (online, on Shopee, Lazada or TikTok Shop, or lots of stock and orders): then say in one line that we also set up and manage online stores and marketplaces. Give the ECM-01 package details and price only if they show interest in that. Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit. Never push e-commerce on service businesses (workshops, consultants, tuition).";
+  let t = String(db.settings.waStyle || '');
+  t = /^13\. .*$/m.test(t) ? t.replace(/^13\. .*$/m, () => NEW) : t + '\n' + NEW;
+  db.settings.waStyle = t; db.settings.aiStyleVer = 6; return true;
+}
 function upgradeAiIntro2() {                                                 // shorter opening line, no company name
   if ((db.settings.aiNameVer || 0) >= 2) return false;
   const O = {"zh": "我是 {name}，Midzone 的 AI 助理 😊", "ms": "Saya {name}, pembantu AI Midzone 😊", "en": "I'm {name}, Midzone's AI assistant 😊"}, N = {"zh": "我是 AI 助理 {name} 😊", "ms": "Saya {name}, pembantu AI 😊", "en": "I'm {name}, an AI assistant 😊"};
@@ -166,6 +173,8 @@ const lineAmt = l => r2((+l.qty || 0) * (+l.price || 0) * (1 - (+l.disc || 0) / 
 const subtotal = d => r2((d.items || []).reduce((a, l) => a + lineAmt(l), 0));
 const total = d => r2(subtotal(d) - (+d.discount || 0));
 const depositFor = t => t <= +S().fullPayLimit ? t : r2(t * (+S().depositPct) / 100);
+const depositOf = d => { const t = total(d); if (t <= +S().fullPayLimit) return t;            // ECM-01 is paid in full at setup
+  const full = r2((d.items || []).filter(l => l.code === 'ECM-01').reduce((a, l) => a + lineAmt(l), 0)); return r2(Math.min(t, full + (t - full) * (+S().depositPct) / 100)); };
 const paidFor = inv => r2(db.receipts.filter(r => r.invoiceNo === inv.no && !r.void).reduce((a, r) => a + (+r.amount || 0), 0));
 const balanceOf = inv => r2(total(inv) - paidFor(inv));
 function invStatus(inv) {
@@ -272,7 +281,7 @@ routes.dashboard = () => {
 function scriptFor(idx, { q, inv, c } = {}) {
   const s = S(), doc = q || inv; const cl = c || (doc ? client(doc.clientId) : {});
   return fill(window.MZ_PLAYBOOK.scripts[idx][1], {
-    name: (cl.contact || cl.name || '').split(' ')[0] || 'there', quote: q?.no, project: q?.project || 'your project', total: q ? rm(total(q)) : '', deposit: q ? rm(depositFor(total(q))) : '',
+    name: (cl.contact || cl.name || '').split(' ')[0] || 'there', quote: q?.no, project: q?.project || 'your project', total: q ? rm(total(q)) : '', deposit: q ? rm(depositOf(q)) : '',
     invoice: inv?.no, amount: inv ? rm(balanceOf(inv)) : '', due: inv ? fmtD(inv.due) : '', bank: s.bankName || '[bank]', accname: s.accountName, accno: s.accountNo || '[account no.]',
   });
 }
@@ -370,7 +379,7 @@ function listDocs(kind) {
     const q = $('#q').value.toLowerCase();
     const rows = list.filter(d => (d.no + d.project + client(d.clientId).name).toLowerCase().includes(q)).slice().reverse();
     $('#tbl').innerHTML = `<tr><th>No.</th><th>Date</th><th>Client</th><th>Project</th><th class="r">Total (RM)</th>${isQ ? '' : '<th class="r">Balance</th><th>Due</th>'}<th>Status</th><th></th></tr>` +
-      (rows.map(d => `<tr><td><a href="#/${isQ ? 'quotes' : 'invoices'}/edit/${esc(d.no)}">${esc(d.no)}</a></td><td>${fmtD(d.date)}</td><td>${esc(client(d.clientId).name)}</td><td>${esc(d.project)}</td><td class="r">${rm(total(d))}</td>${isQ ? '' : `<td class="r">${rm(balanceOf(d))}</td><td>${fmtD(d.due)}</td>`}<td>${pill(isQ ? quoteStatus(d) : invStatus(d))}</td><td><a class="btn s" href="#/print/${isQ ? 'quote' : 'invoice'}/${esc(d.no)}">Print / PDF</a></td></tr>`).join('') || `<tr><td colspan="9" class="muted">Nothing yet.</td></tr>`);
+      (rows.map(d => `<tr><td><a href="#/${isQ ? 'quotes' : 'invoices'}/edit/${esc(d.no)}">${esc(d.no)}</a>${d.by === 'ai' ? ' <span title="Made by Sera on WhatsApp">🤖</span>' : ''}</td><td>${fmtD(d.date)}</td><td>${esc(client(d.clientId).name)}</td><td>${esc(d.project)}</td><td class="r">${rm(total(d))}</td>${isQ ? '' : `<td class="r">${rm(balanceOf(d))}</td><td>${fmtD(d.due)}</td>`}<td>${pill(isQ ? quoteStatus(d) : invStatus(d))}</td><td><a class="btn s" href="#/print/${isQ ? 'quote' : 'invoice'}/${esc(d.no)}">Print / PDF</a></td></tr>`).join('') || `<tr><td colspan="9" class="muted">Nothing yet.</td></tr>`);
   };
   $('#q').oninput = draw; draw();
 }
@@ -383,6 +392,7 @@ function docEditor(kind, d, clientId) {
   $('#main').innerHTML = `<div class="bar"><h1>${isNew ? 'New ' + (isQ ? 'quotation' : 'invoice') : esc(d.no)}</h1>
     ${!isNew ? `<a class="btn" href="#/print/${isQ ? 'quote' : 'invoice'}/${esc(d.no)}">🖨️ Print / PDF</a>` : ''}
     ${!isNew && isQ ? `<button class="btn" id="mkInv">→ Create invoice</button>` : ''}
+    ${!isNew && isQ ? `<button class="btn" id="qLink" title="A link the customer can open on the phone (with the bank details)">🔗 Customer link</button>` : ''}
     ${!isNew && !isQ && !d.void ? `<button class="btn" id="pay">+ Record payment</button>` : ''}
     ${!isNew ? `<a class="btn" target="_blank" href="${waLink(client(d.clientId).phone, isQ ? scriptFor(1, { q: d }) : scriptFor(5, { inv: list.find(x => x.no === d.no) }))}">💬 WhatsApp</a>` : ''}</div>
   <form id="f"><div class="card"><div class="form">
@@ -451,6 +461,12 @@ function docEditor(kind, d, clientId) {
     if (confirm(`Mark ${d.no} as VOID? The number is kept so your numbering has no gaps.`)) { rec.void = true; save(); render(); }
   };
   if ($('#mkInv')) $('#mkInv').onclick = () => invoiceFromQuote(list.find(x => x.no === d.no));
+  if ($('#qLink')) $('#qLink').onclick = async () => {
+    const q = list.find(x => x.no === d.no); if (!q) return;
+    if (!q.key) { q.key = [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join(''); save(); } d.key = q.key;
+    const url = (S().demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/') + 'q/' + q.key;
+    try { await navigator.clipboard.writeText(url); toast('Link copied: ' + url); } catch (e) { prompt('Customer link', url); }
+  };
   if ($('#pay')) $('#pay').onclick = () => paymentForm(list.find(x => x.no === d.no));
 }
 
@@ -625,7 +641,7 @@ routes.print = (type, no) => {
     return;
   }
   if (type === 'quote') {
-    const q = db.quotes.find(x => x.no === no); if (!q) return go('#/quotes'); const c = client(q.clientId), t = total(q), dep = depositFor(t);
+    const q = db.quotes.find(x => x.no === no); if (!q) return go('#/quotes'); const c = client(q.clientId), t = total(q), dep = depositOf(q);
     document.title = `${q.no} ${c.name}`;
     $('#main').innerHTML = bar('#/quotes/edit/' + encodeURIComponent(no)) + `<div class="doc">${head('QUOTATION')}
     <div class="meta">${toBlock(c)}<table><tr><td class="k">Quotation no.</td><td><b>${esc(q.no)}</b></td></tr><tr><td class="k">Date</td><td>${fmtD(q.date)}</td></tr><tr><td class="k">Valid until</td><td>${fmtD(addDays(q.date, s.quoteValidDays))}</td></tr><tr><td class="k">Client ID</td><td>${esc(c.id)}</td></tr><tr><td class="k">Prepared by</td><td>${esc(s.preparedBy)}</td></tr></table></div>
@@ -1136,7 +1152,8 @@ routes.whatsapp = (a, b) => {
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
     try { const r = await waApi({ action: 'try', text: t, history: before });
       hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` });
-      if (r.later) hist.push({ d: 'out', text: r.later.text, meta: `⏳ sent automatically ${r.later.min} minutes later (test link, nothing created)` }); }
+      if (r.later) hist.push({ d: 'out', text: r.later.text, meta: `⏳ sent automatically ${r.later.min} minutes later (test link, nothing created)` });
+      if (r.quotePreview) hist.push({ d: 'out', text: `🧾 Quotation for ${r.quotePreview.name}\n${r.quotePreview.items.join('\n')}\nTotal RM${rm(r.quotePreview.total)} · deposit RM${rm(r.quotePreview.deposit)}`, meta: 'test: the quotation it would make (nothing created; real link go.midzone.lifestyle/q/…)' }); }
     catch (err) { hist.push({ d: 'out', text: '⚠ ' + err.message }); }
     drawTry();
   };
@@ -1197,5 +1214,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5() | upgradeAiStyle6()) save(); else localSave(); render(); startSync();
 })();

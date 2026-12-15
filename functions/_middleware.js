@@ -2,8 +2,11 @@
 // go.midzone.lifestyle (custom domain on this Pages project, NOT behind Cloudflare Access) serves ONLY:
 //   /<demo code>        -> the prospect's personalised demo (bakery → mugi.cakeshop, workshop → demo-bengkel)
 //   /api/public/...     -> demo details for personalize.js
+//   /q/<key>            -> a quotation Sera sent on WhatsApp (functions/api/public/quote.js)
 // Every other path on that host goes to midzone.lifestyle, so the back office itself is never reachable there.
 // All other hosts (midzone-backoffice.pages.dev, office domain) pass through unchanged, behind the login.
+
+import { quotePage } from './api/public/quote.js';
 
 const G = 'https://samyap.github.io/';
 const TEMPLATES = { bakery: G + 'mugi.cakeshop/', workshop: G + 'demo-bengkel/', cardealer: G + 'mrecondealer/', tea: G + 'jianen.teahouse/',
@@ -17,6 +20,7 @@ export async function onRequest(ctx) {
   if (!shortHosts.includes(u.hostname.toLowerCase())) return ctx.next();
 
   if (u.pathname.startsWith('/api/public/')) return ctx.next();
+  if (u.pathname.startsWith('/q/')) return quotePage(env, u.pathname.slice(3).replace(/\/$/, ''));
   if (u.pathname === '/robots.txt') return new Response('User-agent: *\nDisallow: /\n', { headers: { 'content-type': 'text/plain' } });
   const code = decodeURIComponent(u.pathname.slice(1)).toLowerCase().replace(/\/$/, '');
   if (!/^[a-z0-9](?:[a-z0-9-]{1,70})[a-z0-9]$/.test(code) || !env.DB) return Response.redirect(HOME, 302);

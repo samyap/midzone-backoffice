@@ -13,6 +13,7 @@
 // Secrets (Cloudflare → Pages → Settings → Variables and Secrets):
 //   WA_TOKEN, WA_PHONE_ID, WA_APP_SECRET, WA_VERIFY_TOKEN, ANTHROPIC_API_KEY   (optional: AI_MODEL, WA_GRAPH_VERSION, WA_PROTECTED)
 
+import { total, depositOf } from './quote.js';
 const json = (b, s = 200) => new Response(JSON.stringify(b), { status: s, headers: { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' } });
 const digits = s => String(s || '').replace(/\D/g, '');
 const msisdn = s => { let d = digits(s); if (d.startsWith('0')) d = '6' + d; return d; };
@@ -42,7 +43,7 @@ export async function putRec(env, coll, id, data) {
      ON CONFLICT (coll, id) DO UPDATE SET data = excluded.data, u = excluded.u, deleted = 0, ver = excluded.ver`
   ).bind(coll, id, JSON.stringify(data), data._u).run();
 }
-async function allRecs(env, coll) {
+export async function allRecs(env, coll) {
   await ensureTable(env);
   const { results } = await env.DB.prepare('SELECT data FROM records WHERE coll = ? AND deleted = 0').bind(coll).all();
   return results.map(r => JSON.parse(r.data || 'null')).filter(Boolean);
@@ -92,12 +93,13 @@ export const sendText = (env, to, text) => waCall(env, { recipient_type: 'indivi
 
 // ---------- the AI (Claude): Midzone customer support & sales only ----------
 async function context(env, wa) {
-  const [settings, services, prospects, clients] = await Promise.all([
-    getRec(env, 'settings', 'main'), allRecs(env, 'services'), allRecs(env, 'prospects'), allRecs(env, 'clients'),
+  const [settings, services, prospects, clients, quotes] = await Promise.all([
+    getRec(env, 'settings', 'main'), allRecs(env, 'services'), allRecs(env, 'prospects'), allRecs(env, 'clients'), allRecs(env, 'quotes'),
   ]);
   const same = p => p && p.phone && msisdn(p.phone) === wa;
-  const p = prospects.find(same), c = clients.find(same);
-  return { s: settings || {}, services, who: p || c || null, whoColl: p ? 'prospects' : c ? 'clients' : '' };
+  const c = clients.find(same), p = prospects.find(same);
+  const quote = quotes.filter(q => !q.void && q.key && (q.wa === wa || (c && q.clientId === c.id))).sort((a, b) => (b._u || 0) - (a._u || 0))[0] || null;
+  return { s: settings || {}, services, prospect: p || null, client: c || null, who: p || c || null, whoColl: p ? 'prospects' : c ? 'clients' : '', quote, quotes, clients };
 }
 
 // ---------- free sample website ("demo"), made by the AI during the chat ----------
@@ -138,8 +140,63 @@ async function makeDemo(env, wa, d, settings) {
   await putRec(env, coll, String(rec.id), rec);
   return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
-const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n13. Products = e-commerce chance: if they sell physical products (clothes, food, cakes, baby items, parts, beauty products...), ask once whether they also sell, or want to sell, on Shopee, Lazada or TikTok Shop. If yes, or if they mention marketplaces, stock or online orders, recommend ECM-01 (own online store + Shopee/Lazada/TikTok Shop with stock and orders synced in one system). Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit what they said. Don't push it on service businesses (workshops, consultants, tuition).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
-function systemPrompt({ s, services, who }, introNeeded) {
+const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n13. E-commerce only when it fits: the RM499 Premium Website is a simple website whose WhatsApp button sends orders and enquiries straight to the customer's own phone, and that is enough for most small shops. Don't ask about marketplaces. Bring up our e-commerce service only when the customer says they have their own products to sell (online, on Shopee, Lazada or TikTok Shop, or lots of stock and orders): then say in one line that we also set up and manage online stores and marketplaces. Give the ECM-01 package details and price only if they show interest in that. Mention ECM-02 banners, ECM-03 product videos or ECM-04 social media only when they fit. Never push e-commerce on service businesses (workshops, consultants, tuition).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
+// ---------- quotation, made by the AI when the customer decides to go ahead ----------
+// Prices always come from the price list (never from the AI). Creates the client if needed and a numbered quotation
+// (status Sent) that the back office shows under Quotations. The customer gets the link go.midzone.lifestyle/q/<key>.
+export const quoteUrl = (s, key) => `${(s.demoShortBase || 'https://go.midzone.lifestyle/').replace(/\/?$/, '/')}q/${key}`;
+const myToday = () => new Date(Date.now() + 8 * 3600e3).toISOString().slice(0, 10);
+const randKey = () => [...crypto.getRandomValues(new Uint8Array(10))].map(b => 'abcdefghjkmnpqrstuvwxyz23456789'[b % 31]).join('');
+async function insertNew(env, coll, id, data) {                                   // false if the id is taken (e.g. made in the back office meanwhile)
+  data._u = Date.now();
+  const r = await env.DB.prepare(`INSERT INTO records (coll, id, data, u, deleted, ver) VALUES (?1, ?2, ?3, ?4, 0, (SELECT COALESCE(MAX(ver), 0) + 1 FROM records)) ON CONFLICT (coll, id) DO NOTHING`)
+    .bind(coll, id, JSON.stringify(data), data._u).run();
+  return !!((r.meta && r.meta.changes) ?? r.changes);
+}
+async function allIds(env, coll) {
+  const { results } = await env.DB.prepare('SELECT id FROM records WHERE coll = ?').bind(coll).all();   // deleted ones too: never reuse a number
+  return (results || []).map(r => String(r.id));
+}
+async function insertNumbered(env, coll, prefix, field, make) {
+  const y = myToday().slice(0, 4), re = new RegExp('^' + prefix + '-' + y + '-(\\d+)$');
+  let n = (await allIds(env, coll)).reduce((m, id) => { const g = re.exec(id); return g ? Math.max(m, +g[1]) : m; }, 0);
+  for (let i = 0; i < 5; i++) {
+    const id = `${prefix}-${y}-${String(++n).padStart(3, '0')}`, rec = make(id);
+    if (await insertNew(env, coll, id, rec)) return rec;
+  }
+  throw new Error('could not get a new ' + prefix + ' number');
+}
+export function quoteLines(q, services) {
+  const seen = new Set();
+  return (Array.isArray(q && q.items) ? q.items : []).map(it => {
+    const code = String(it && it.code || '').toUpperCase().trim(), svc = services.find(x => x && x.code === code && !x.hide);
+    if (!svc || seen.has(code)) return null; seen.add(code);
+    const qty = Math.min(24, Math.max(1, Math.round(+it.qty || 1)));
+    return { code, name: svc.name, desc: String(svc.desc || ''), qty, unit: svc.unit || '', price: +svc.price || 0, disc: 0 };
+  }).filter(Boolean);
+}
+const sig = items => items.map(l => l.code + 'x' + l.qty).sort().join(',');
+async function makeQuote(env, wa, q, settings) {
+  const ctx = await context(env, wa), items = quoteLines(q, ctx.services);
+  const name = String(q.name || (ctx.client && ctx.client.name) || (ctx.prospect && ctx.prospect.name) || '').trim().slice(0, 80);
+  if (!items.length || !name) return null;
+  if (ctx.quote && ctx.quote.wa === wa && sig(ctx.quote.items || []) === sig(items) && ['Draft', 'Sent'].includes(ctx.quote.status))
+    return { url: quoteUrl(settings, ctx.quote.key), no: ctx.quote.no, quote: ctx.quote, fresh: false };   // same packages: send the same quotation again
+  const today = myToday();
+  let c = ctx.client;
+  if (!c) {
+    const p = ctx.prospect;
+    c = await insertNumbered(env, 'clients', 'C', 'id', id => ({ id, name, contact: String(q.contact || '').slice(0, 60), phone: '+' + wa, email: '', address: p && p.address || String(q.area || '').slice(0, 80), ssm: '',
+      industry: p && p.category || String(q.what || '').slice(0, 80), source: 'Website WhatsApp', status: 'Quoted', created: today, referredBy: '', links: p && p.demo && p.demo.slug ? demoUrl(settings, p.demo.slug) : '',
+      notes: 'Created by the WhatsApp AI when the customer decided to go ahead.', aiReply: 'on', demo: p && p.demo || undefined }));
+    if (p) { p.status = 'Converted'; p.clientId = c.id; await putRec(env, 'prospects', String(p.id), p); }
+  } else if (['New lead', 'Lost / later', ''].includes(c.status || '')) { c.status = 'Quoted'; await putRec(env, 'clients', String(c.id), c); }
+  const project = String(q.project || items.map(l => l.name).join(' + ')).slice(0, 120);
+  const rec = await insertNumbered(env, 'quotes', 'QT', 'no', no => ({ no, date: today, clientId: c.id, project, items, discount: 0, status: 'Sent',
+    notes: '', key: randKey(), wa, by: 'ai', created: today }));
+  return { url: quoteUrl(settings, rec.key), no: rec.no, quote: rec, fresh: true };
+}
+function systemPrompt({ s, services, who, quote }, introNeeded) {
   const first = (s.preparedBy || 'Sam').split(' ')[0];
   const price = services.filter(x => x && x.name && !x.hide).map(x => `- ${x.code ? x.code + ' ' : ''}${x.name}: RM${x.price}/${x.unit}. Includes: ${x.desc || '-'}${x.excl ? ' NOT included: ' + x.excl : ''}`).join('\n');
   const d = who && who.demo && who.demo.slug ? who.demo : null;
@@ -159,7 +216,7 @@ What you can do on your own:
   Pick the template closest to their business: ${Object.entries(DEMO_TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. If none is close, use "none" (we'll make it by hand; still say it's coming shortly).
   If their sample is already made (see below), don't make another: if it is still being prepared, reassure them it's coming at the time shown; if it was sent, you may send the same link again.
 - Arrange a call or meeting: ${s.waHours ? `offer times within ${s.waHours}` : 'ask which day and time suits them'}, agree on one, and confirm it, and give ${first}'s direct number ${samPhone(s)} (WhatsApp or call) for the meeting (intent "meet", with the agreed time in the summary).
-- When they want to go ahead: confirm the package and price, say ${first} will send the quotation and payment details shortly, and give his direct number ${samPhone(s)} (WhatsApp or call) (intent "buy"). Do not give bank details yourself.
+- When they decide to go ahead (they say ok / proceed / jadi / 要做, or ask how to pay): make the quotation yourself. You need the package(s) they agreed on and their business name; ask only for what is missing, in one short question. Then fill "quote" in your JSON and, in your reply, give the quotation link {{QUOTE_LINK}} with the total, and explain: the link shows the package, the deposit and our bank details; to start, they pay the deposit by bank transfer, use the quotation number as reference, and send the transfer slip in this chat; ${first} confirms and the work starts. Also give his direct number ${samPhone(s)} (WhatsApp or call) for any questions (intent "buy"). Only list-price packages from the price list, no discounts, no custom prices. Never type the bank account yourself: it is only in the quotation. If they change packages later, make a new quotation the same way.
 
 Only hand over (intent "human") when: they ask for a person, they're upset, they want something custom that isn't in the price list, or they ask for a discount or different terms. Then say you'll pass it to ${first}; if they really want to talk to a person, give his direct number ${samPhone(s)} (WhatsApp or call). Never offer discounts or change the terms.
 If something truly isn't covered below, say you'll find out and get back to them (intent "unknown"); never guess.
@@ -183,11 +240,12 @@ ${s.terms || '(none set: hand over anything about payment or terms)'}
 
 Price list:
 ${price || '(not loaded: hand over price questions)'}
-${who ? `\nThis customer is in our records: ${who.name || ''}${who.category || who.industry ? ' (' + (who.category || who.industry) + ')' : ''}${who.address ? ', ' + who.address : ''}.${demo ? ` Their free sample website: ${demo}` : ''}` : ''}
+${quote ? `\nQuotation already sent to this customer: ${quote.no} (${(quote.items || []).map(l => l.code + (l.qty > 1 ? ' x' + l.qty : '')).join(', ')}), link ${quoteUrl(s, quote.key)}, status ${quote.status}. Send the same link again if they ask; make a new one only if the packages change.` : ''}${who ? `\nThis customer is in our records: ${who.name || ''}${who.category || who.industry ? ' (' + (who.category || who.industry) + ')' : ''}${who.address ? ', ' + who.address : ''}.${demo ? ` Their free sample website: ${demo}` : ''}` : ''}
 
 Answer with ONLY a JSON object, no other text:
-{"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null}
-Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.`;
+{"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null}
+Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.
+Only when they have decided to go ahead and you know their business name, set "quote" to {"name": "<business name>", "contact": "<the person's name, or empty>", "items": [{"code": "<price list code>", "qty": 1}], "project": "<short title, e.g. Premium website for Wai Fong Butik>"} and put {{QUOTE_LINK}} in your reply where the link goes.`;
 }
 function toClaude(msgs) {
   const out = [];
@@ -243,6 +301,7 @@ export async function askAI(env, wa, msgs) {
   }
   out.intent = String(out.intent || 'none');
   if (!out.demo || typeof out.demo !== 'object') out.demo = null;
+  if (!out.quote || typeof out.quote !== 'object' || !Array.isArray(out.quote.items)) out.quote = null;
   return out;
 }
 
@@ -322,6 +381,11 @@ export async function aiRespond(env, wa, readId, settings) {
     ai.reply = ai.reply.split('{{DEMO_LINK}}').join('').trim(); ai.intent = 'demo_made';
   } else if (demoMade) ai.reply = ai.reply.includes('{{DEMO_LINK}}') ? fill(ai.reply) : ai.reply;   // already made: link may be repeated
   else { ai.reply = fill(ai.reply); if (ai.demo) ai.intent = 'demo'; }                            // no template: Sam makes it
+  // the AI decided the customer is buying: make the numbered quotation now and put its link in the reply
+  let quoteMade = null;
+  if (ai.quote) { try { quoteMade = await makeQuote(env, wa, ai.quote, settings); } catch (e) { quoteMade = null; } }
+  if (quoteMade) ai.reply = ai.reply.includes('{{QUOTE_LINK}}') ? ai.reply.split('{{QUOTE_LINK}}').join(quoteMade.url) : ai.reply + '\n\n' + quoteMade.url;
+  else ai.reply = ai.reply.split('{{QUOTE_LINK}}').join('').replace(/[ \t]+\n/g, '\n').trim();      // could not make it: Sam sends it (intent buy)
   await sleep(Math.min(6000, 1500 + ai.reply.length * 25));               // reply at a human pace
   chat = await getRec(env, 'wachats', wa) || chat;
   if (!['new', 'ai'].includes(chat.status)) return;                         // Sam took over meanwhile
@@ -340,13 +404,14 @@ export async function aiRespond(env, wa, readId, settings) {
   if (chat.status === 'hot') chat.hotAt = Date.now();
   if (FLAG.has(ai.intent)) chat.todo = { intent: ai.intent, summary: ai.summary || '', at: Date.now() };
   if (demoMade) { chat.demoLink = demoMade.url; chat.todo = null; }
+  if (quoteMade) { chat.quoteNo = quoteMade.no; chat.quoteLink = quoteMade.url; }
   if (ai.pending) { chat.pending = ai.pending; chat.pendingAt = ai.pending.at; }
   chat.msgs = chat.msgs.slice(-MAX_MSGS); chat.last = Date.now();
   await putRec(env, 'wachats', wa, chat);
 
   if ((chat.status === 'hot' || FLAG.has(ai.intent)) && settings.waNotify && msisdn(settings.waNotify) !== wa) {
     const label = { buy: 'wants to BUY', meet: 'booked a CALL / MEETING', human: 'needs you', demo: 'wants a FREE SAMPLE website (the AI could not make it: please make it)', demo_made: 'is getting a FREE SAMPLE website (the AI made it; the link goes out automatically)', unknown: 'asked something not in the price list' }[ai.intent];
-    try { await sendText(env, settings.waNotify, `🔥 ${chat.name || '+' + wa} ${label}\n${chat.summary}\n${chat.demoLink && ai.intent === 'demo_made' ? `\nSample: ${chat.demoLink} (sent to them at ${new Date(chat.pendingAt + 8 * 3600e3).toISOString().slice(11, 16)})` : ''}\nOpen the back office → WhatsApp AI to reply.`); } catch (e) {}
+    try { await sendText(env, settings.waNotify, `🔥 ${chat.name || '+' + wa} ${label}\n${chat.summary}\n${quoteMade ? `\nQuotation ${quoteMade.no} (RM${total(quoteMade.quote).toFixed(2)}, deposit RM${depositOf(quoteMade.quote, settings).toFixed(2)}) sent: ${quoteMade.url}` : ''}${chat.demoLink && ai.intent === 'demo_made' ? `\nSample: ${chat.demoLink} (sent to them at ${new Date(chat.pendingAt + 8 * 3600e3).toISOString().slice(11, 16)})` : ''}\nOpen the back office → WhatsApp AI to reply.`); } catch (e) {}
   }
 }
 // Sends messages that were scheduled for later (the sample-website link). Called every minute by the cron worker
