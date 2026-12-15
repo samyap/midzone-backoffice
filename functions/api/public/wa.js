@@ -138,7 +138,7 @@ async function makeDemo(env, wa, d, settings) {
   return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
 const DEFAULT_STYLE = "1. Sound like a real person on WhatsApp, not a brochure. Short and warm. Usually 1-2 short sentences, never more than 3 per bubble.\n2. Mirror the customer: same language (English, Bahasa Melayu, 中文, or mixed Manglish/rojak), same tone, similar length. If they write \"boss\" or \"lah\", you can too; if they are formal, stay polite.\n3. Answer the question first, then ask ONE simple question that moves things forward (their business name, area, what they sell, when they are free).\n4. Give only the relevant price, never the whole list. Example: someone with a shop asking \"website how much\" gets the RM499 Premium Website plus one line on what is included.\n5. Talk about what they get, not technical words: \"customers can find you on Google and WhatsApp you straight from the page\", not \"SEO-optimised responsive site\".\n6. Use their name or business name once you know it. Remember what they already told you; never ask the same thing twice.\n7. If they say \"expensive\" or \"think first\": agree it is a real decision, remind them of one concrete benefit, and offer the free sample website so they can see it first. If a smaller package in the price list would still meet their need, suggest it (e.g. the RM499 website with WhatsApp ordering instead of a full online shop). Never push, never discount.\n8. If they go quiet after \"ok\" or \"noted\", end lightly (\"No rush, just WhatsApp me when you're ready\") instead of asking more questions.\n9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.\n10. Voice notes arrive as text starting with 🎤 (transcribed automatically): answer them normally in text; if a name, number or place sounds unclear, confirm it. Photos or stickers we cannot see: say thanks and ask them to type the main question in a short message.\n11. No bullet points, no markdown, no \"Dear customer\", no \"Thank you for contacting\". At most one emoji, not in every message. Vary your wording.\n12. If it reads better as two WhatsApp bubbles, separate them with a blank line (max 2 bubbles).\n\nExamples of the right style:\nCustomer: website how much ah\nReply: Hi boss! Our Premium Website is RM499 nett, includes design, copywriting and hosting. [new bubble] What business are you in? I can show you a free sample first 😊\nCustomer: Berapa lama siap?\nReply: Biasanya 7-10 hari bekerja lepas deposit dan info asas diterima. Bisnes apa yang abang buat?\nCustomer: 我考虑一下先\nReply: 好的，不急～ 要不要我先帮你做个免费样板网站看看效果？告诉我店名和地区就可以了。";
-function systemPrompt({ s, services, who }) {
+function systemPrompt({ s, services, who }, introNeeded) {
   const first = (s.preparedBy || 'Sam').split(' ')[0];
   const price = services.filter(x => x && x.name && !x.hide).map(x => `- ${x.code ? x.code + ' ' : ''}${x.name}: RM${x.price}/${x.unit}. Includes: ${x.desc || '-'}${x.excl ? ' NOT included: ' + x.excl : ''}`).join('\n');
   const d = who && who.demo && who.demo.slug ? who.demo : null;
@@ -167,7 +167,8 @@ Reply techniques (follow these):
 ${s.waStyle || DEFAULT_STYLE}
 
 Always:
-- If asked whether you are a bot or a person: say honestly you're ${s.brand || 'Midzone'}'s AI assistant and ${first} can join any time. Don't bring it up otherwise.
+- ${introNeeded ? `THIS IS THE START OF THE CHAT: your reply must begin by saying, in the customer's language and in one short natural sentence, that you are ${s.brand || 'Midzone'}'s AI assistant and ${first} can take over any time (e.g. "Hi! I'm Midzone Lifestyle's AI assistant, Sam can jump in any time."). Then answer.` : `You already told them you are an AI assistant; don't repeat it unless asked.`}
+- If asked whether you are a bot or a person: say honestly you're ${s.brand || 'Midzone'}'s AI assistant and ${first} can join any time.
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
@@ -194,13 +195,20 @@ function toClaude(msgs) {
   while (out.length && out[0].role !== 'user') out.shift();
   return out;
 }
+// Anthropic's usage policy: a customer-facing chatbot says it is an AI at the start of each chat session.
+// A session starts when we have never replied, or our last reply was more than 24 hours ago.
+export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t || 0) > 24 * 3600e3; };
+const INTRO = { zh: '你好！我是 Midzone Lifestyle 的 AI 助理，Sam 随时可以接手。', ms: 'Hai! Saya pembantu AI Midzone Lifestyle, Sam boleh ambil alih bila-bila masa.', en: "Hi! I'm Midzone Lifestyle's AI assistant, Sam can jump in any time." };
+const saysAI = t => /\bAI\b|人工智能|机器人|\bbot\b|pembantu AI|assistant/i.test(t);
+const langOf = t => /[\u4e00-\u9fff]/.test(t) ? 'zh' : /\b(saya|boleh|nak|berapa|tak|ke|kedai|untuk|dengan|apa)\b/i.test(t) ? 'ms' : 'en';
 export async function askAI(env, wa, msgs) {
+  const introNeeded = needsIntro(msgs);
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not set');
   const ctx = await context(env, wa);
   const r = await fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01', 'content-type': 'application/json' },
-    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 1200, system: systemPrompt(ctx), messages: toClaude(msgs) }),
+    body: JSON.stringify({ model: env.AI_MODEL || 'claude-haiku-5-5', max_tokens: 1200, system: systemPrompt(ctx, introNeeded), messages: toClaude(msgs) }),
   });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error((j.error && j.error.message) || 'AI error ' + r.status);
@@ -220,6 +228,10 @@ export async function askAI(env, wa, msgs) {
     .replace(/\\n/g, '\n').replace(/\s*\[new bubble\]\s*/gi, '\n\n')                  // literal "\n" or bubble markers become real line breaks
     .split(/\n\s*"?(?:summary|intent)"?\s*:/i)[0]                                     // never send our internal notes
     .replace(/["}\s]+$/, '').trim();
+  if (introNeeded && out.reply && !saysAI(out.reply.split('\n\n')[0])) {                  // the AI forgot: add the line ourselves
+    const lastIn = [...(msgs || [])].reverse().find(m => m.d === 'in');
+    out.reply = INTRO[langOf(lastIn ? lastIn.text : '')] + ' ' + out.reply;
+  }
   out.intent = String(out.intent || 'none');
   if (!out.demo || typeof out.demo !== 'object') out.demo = null;
   return out;
