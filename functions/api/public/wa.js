@@ -168,7 +168,7 @@ ${s.waStyle || DEFAULT_STYLE}
 
 Always:
 - Your name is ${aiName(s)}. You are an AI assistant and never pretend to be a person.
-- ${introNeeded ? `THIS IS THE START OF THE CHAT: begin your reply with this opening line, in the customer's language, then answer in the same bubble: Chinese "${introOf(s, 'zh')}" / Malay "${introOf(s, 'ms')}" / English "${introOf(s, 'en')}".` : `You already introduced yourself as an AI assistant; don't repeat it unless asked.`}
+- ${introNeeded ? `THIS IS THE START OF THE CHAT: begin your reply with this opening line, in the customer's language, keep it to just those few words, and right after it, in the same first bubble, give the most important answer to what they asked (price, what is included, next step). The first message must carry the real information, not a long greeting: Chinese "${introOf(s, 'zh')}" / Malay "${introOf(s, 'ms')}" / English "${introOf(s, 'en')}".` : `You already introduced yourself as an AI assistant; don't repeat it unless asked.`}
 - If asked whether you are a bot or a person: say honestly you're ${aiName(s)}, ${s.brand || 'Midzone'}'s AI assistant, and ${first} can join any time.
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
@@ -201,7 +201,7 @@ function toClaude(msgs) {
 export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t || 0) > 24 * 3600e3; };
 // The AI's name and opening line: Back office → WhatsApp AI → AI settings ({name} is replaced by the AI's name).
 const aiName = s => String((s && s.aiName) || 'Sera').trim() || 'Sera';
-const INTRO = { zh: '我是 {name}，Midzone 的 AI 助理 😊', ms: 'Saya {name}, pembantu AI Midzone 😊', en: "I'm {name}, Midzone's AI assistant 😊" };
+const INTRO = { zh: '我是 AI 助理 {name} 😊', ms: 'Saya {name}, pembantu AI 😊', en: "I'm {name}, an AI assistant 😊" };
 const introOf = (s, l) => { const t = String((s && s['aiIntro' + l[0].toUpperCase() + l[1]]) || INTRO[l]).split('{name}').join(aiName(s));
   return /\bAI\b/i.test(t) ? t : t + ' (AI)'; };                                       // the line must always say it is an AI
 const saysAI = t => /\bAI\b|人工智能|机器人|\bbot\b|pembantu AI|assistant/i.test(t);

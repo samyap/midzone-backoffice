@@ -90,6 +90,12 @@ function upgradeAiName() {                                                   // 
   ['aiName', 'aiIntroZh', 'aiIntroMs', 'aiIntroEn'].forEach(k => { if (!db.settings[k]) db.settings[k] = d[k]; });
   db.settings.aiNameVer = 1; return true;
 }
+function upgradeAiIntro2() {                                                 // shorter opening line, no company name
+  if ((db.settings.aiNameVer || 0) >= 2) return false;
+  const O = {"zh": "我是 {name}，Midzone 的 AI 助理 😊", "ms": "Saya {name}, pembantu AI Midzone 😊", "en": "I'm {name}, Midzone's AI assistant 😊"}, N = {"zh": "我是 AI 助理 {name} 😊", "ms": "Saya {name}, pembantu AI 😊", "en": "I'm {name}, an AI assistant 😊"};
+  Object.keys(O).forEach(k => { const f = 'aiIntro' + k[0].toUpperCase() + k[1]; if (!db.settings[f] || db.settings[f] === O[k]) db.settings[f] = N[k]; });
+  db.settings.aiNameVer = 2; return true;
+}
 function upgradeDemoNumber() {                                              // demo WhatsApp buttons go to the AI number 011-3750 0551
   if ((db.settings.demoNumVer || 0) >= 1) return false;
   if (!db.settings.demoWa || db.settings.demoWa === '60146551155') db.settings.demoWa = '601137500551';
@@ -1054,9 +1060,9 @@ routes.whatsapp = (a, b) => {
     ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
     ${field('Send the free sample website link after (minutes)', 'demoDelayMin', s.demoDelayMin ?? 15, 'number')}
     ${field("AI's name", 'aiName', s.aiName || 'Sera')}
-    ${field('Opening line, Chinese (said at the start of each chat; {name} = the AI\'s name; must say it is an AI)', 'aiIntroZh', s.aiIntroZh || '我是 {name}，Midzone 的 AI 助理 😊', 'text', 'full')}
-    ${field('Opening line, Malay', 'aiIntroMs', s.aiIntroMs || 'Saya {name}, pembantu AI Midzone 😊', 'text', 'full')}
-    ${field('Opening line, English', 'aiIntroEn', s.aiIntroEn || "I'm {name}, Midzone's AI assistant 😊", 'text', 'full')}
+    ${field('Opening line, Chinese (said at the start of each chat; {name} = the AI\'s name; must say it is an AI)', 'aiIntroZh', s.aiIntroZh || '我是 AI 助理 {name} 😊', 'text', 'full')}
+    ${field('Opening line, Malay', 'aiIntroMs', s.aiIntroMs || 'Saya {name}, pembantu AI 😊', 'text', 'full')}
+    ${field('Opening line, English', 'aiIntroEn', s.aiIntroEn || "I'm {name}, an AI assistant 😊", 'text', 'full')}
     ${field('Reply techniques: how the AI writes (style, sales tips, example replies). Edit freely; every reply follows this.', 'waStyle', s.waStyle || '', 'textarea', 'full')}
     ${field('Extra notes for the AI (prices and terms go in Price List → Terms & FAQ)', 'waNotes', s.waNotes || '', 'textarea', 'full')}
   </div><p class="small muted">The AI uses your Price List and company details automatically. It answers only about Midzone's services, replies in the customer's language, never invents prices or discounts, and says honestly that it is an AI assistant if asked. When someone wants to buy, meet or talk to you, the chat turns 🔥 and the AI stops. The alert to your number only arrives if you messaged the business number in the last 24 hours (WhatsApp rule); the 🔥 here always shows.</p><p><button class="btn p">Save</button></p></form>`;
@@ -1177,5 +1183,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2()) save(); else localSave(); render(); startSync();
 })();
