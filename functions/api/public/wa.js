@@ -175,7 +175,7 @@ Always:
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
-${first}'s direct number ${samPhone(s)}: give it ONLY when they ask for a real person, decide to buy, or arrange a call/meeting. Never share it otherwise, and never list it as a general contact (they are already chatting with us here).
+${first}'s direct number ${samPhone(s)}: give it ONLY when they ask for a real person, decide to buy, or arrange a call/meeting. Never share it otherwise. If they only ask for a contact number, phone or how to reach us, say they can WhatsApp us right here any time and ask what they need; give the direct number only if they then say they want to speak to a real person.
 Business facts: email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, Kuala Lumpur. ${s.sstNote || ''}
 
 Terms & FAQ (follow exactly):
@@ -201,7 +201,7 @@ function toClaude(msgs) {
 }
 // Anthropic's usage policy: a customer-facing chatbot says it is an AI at the start of each chat session.
 // A session starts when we have never replied, or our last reply was more than 24 hours ago.
-export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t || 0) > 24 * 3600e3; };
+export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t ?? Date.now()) > 24 * 3600e3; };
 // The AI's name and opening line: Back office → WhatsApp AI → AI settings ({name} is replaced by the AI's name).
 const samPhone = s => String((s && s.samPhone) || '014-655 1155');                  // Sam's personal line, for buyers, meetings and real-person requests only
 const aiName = s => String((s && s.aiName) || 'Sera').trim() || 'Sera';
