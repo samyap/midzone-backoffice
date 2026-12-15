@@ -113,10 +113,11 @@ export const DEMO_TEMPLATES = {
   accounting: 'accounting, tax, payroll, company secretary, consultancy',
   finance: 'insurance, loans, financial advisor, property agent',
 };
-function demoSlug(name) {
+function demoSlug(name, alt) {
   let s = String(name || '').normalize('NFKD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/&/g, ' and ')
     .replace(/sdn\.? ?bhd\.?|enterprise|\(.*?\)/g, ' ').replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
   s = s.split('-').filter(w => w && !['the', 'and', 'of'].includes(w)).slice(0, 2).join('-').slice(0, 20).replace(/-+$/, '');
+  if (s.length < 3 && alt) return demoSlug(alt);                               // a Chinese name: use what they sell + area instead
   if (s.length < 3) s = 'demo';
   return `${s}-${Math.random().toString(36).slice(2, 6)}`;                    // random ending: nobody can guess another business's link
 }
@@ -133,7 +134,7 @@ async function makeDemo(env, wa, d, settings) {
     phone: '+' + wa, website: '', mapsUrl: '', status: 'Contacted', found: today, contacted: today, source: 'WhatsApp AI', notes: 'Asked for a free sample website on WhatsApp.' }; }
   const lang = ['EN', 'BM', 'CN'].includes(d.lang) ? d.lang : 'EN';
   rec.demo = { template: tpl, lang, name, area: String(d.area || '').slice(0, 40), address: '', phone: '', logo: '', mapsUrl: rec.mapsUrl || '',
-    wa: settings.demoWa || '601137500551', slug: demoSlug(name), created: today, updated: today, by: 'ai', sendAt: Date.now() + demoDelay(settings) };
+    wa: settings.demoWa || '601137500551', slug: demoSlug(name, [String(d.what || '').split(/[ ,;/]+/).find(w => /^[a-z]{3,}$/i.test(w)) || tpl, d.area].filter(Boolean).join(' ')), created: today, updated: today, by: 'ai', sendAt: Date.now() + demoDelay(settings) };
   await putRec(env, coll, String(rec.id), rec);
   return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
