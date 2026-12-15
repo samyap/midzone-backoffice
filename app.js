@@ -84,6 +84,12 @@ function upgradeAiStyle2() {                                                 // 
   db.settings.waStyle = String(db.settings.waStyle || '').split('\\n\\n').join(' [new bubble] ');
   db.settings.aiStyleVer = 2; return true;
 }
+function upgradeDemoNumber() {                                              // demo WhatsApp buttons go to the AI number 011-3750 0551
+  if ((db.settings.demoNumVer || 0) >= 1) return false;
+  if (!db.settings.demoWa || db.settings.demoWa === '60146551155') db.settings.demoWa = '601137500551';
+  ['prospects', 'clients'].forEach(c => (db[c] || []).forEach(r => { if (r.demo && r.demo.wa === '60146551155') r.demo.wa = '601137500551'; }));
+  db.settings.demoNumVer = 1; return true;
+}
 function upgradeHostingWords() {                                            // "free hosting" → "hosting included, cost covered by us"
   if ((db.settings.hostingWordsVer || 0) >= 1) return false;
   const R = [["free hosting and SSL. 7–10", "hosting and SSL included (we cover the hosting cost, no monthly hosting fee). 7–10"], ["About 30 days to build. Free hosting and SSL,", "About 30 days to build. Hosting and SSL included (we cover the hosting cost),"], ["includes design, copywriting and free hosting.", "includes design, copywriting and hosting."], ["Free hosting and SSL are included, with a free web address; your own dom", "Hosting and SSL are included: we cover the hosting cost, so there is no monthly hosting fee, and you start with a web address from us; your own dom"]], fix = t => R.reduce((x, [o, n]) => x.split(o).join(n), String(t || ''));
@@ -864,7 +870,7 @@ function demoStudio(rec, onDone) {
     e.preventDefault(); const f = formData(form);
     if (!f.name.trim()) return alert('Business name is required.');
     rec.demo = { ...d0, template: f.template, lang: f.lang, name: f.name.trim(), area: f.area.trim(), address: f.address.trim(), phone: f.phone.trim(), logo: '',
-      mapsUrl: rec.mapsUrl || '', wa: S().demoWa || '60146551155', slug: d0.slug || demoSlug(f.name, rec), created: d0.created || today(), updated: today() };
+      mapsUrl: rec.mapsUrl || '', wa: S().demoWa || '601137500551', slug: d0.slug || demoSlug(f.name, rec), created: d0.created || today(), updated: today() };
     save(); onDone && onDone(); toast(d0.slug ? 'Demo updated' : 'Demo link ready');
     syncNow(); demoStudio(rec, onDone);
   };
@@ -1161,5 +1167,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber()) save(); else localSave(); render(); startSync();
 })();

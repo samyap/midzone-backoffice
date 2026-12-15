@@ -25,7 +25,7 @@ export async function onRequestGet({ request, env, waitUntil }) {
   const rec = JSON.parse(row.data || '{}'), d = rec.demo || {};
   const out = { slug, template: d.template || '', name: d.name || rec.name || '', area: d.area || '', address: d.address || '', phone: d.phone || '',
     mapsUrl: d.mapsUrl || rec.mapsUrl || '', lang: d.lang || 'EN', logo: /^data:image\/(png|jpeg|webp);base64,/.test(d.logo || '') ? d.logo : '',
-    rating: rec.rating ?? null, reviews: rec.reviews ?? 0, wa: String(d.wa || '60146551155').replace(/\D/g, '') };
+    rating: rec.rating ?? null, reviews: rec.reviews ?? 0, wa: (w => w === '60146551155' ? '601137500551' : w)(String(d.wa || '601137500551').replace(/\D/g, '')) };   // old demos: the WhatsApp button goes to the AI number now
 
   const ua = request.headers.get('user-agent') || '';
   if (!u.searchParams.has('me') && !/bot|crawl|spider|facebookexternalhit|whatsapp|preview/i.test(ua)) {

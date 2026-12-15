@@ -10,7 +10,7 @@ window.MZ_DEFAULTS = {
     phone: '014-655 1155',
     email: 'midzoneonlinestore@gmail.com',
     website: 'midzone.lifestyle',
-    demoWa: '60146551155',
+    demoWa: '601137500551',
     demoOffer: 'RM499',
     waAi: true,
     waNotify: '',

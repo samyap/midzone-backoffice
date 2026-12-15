@@ -133,7 +133,7 @@ async function makeDemo(env, wa, d, settings) {
     phone: '+' + wa, website: '', mapsUrl: '', status: 'Contacted', found: today, contacted: today, source: 'WhatsApp AI', notes: 'Asked for a free sample website on WhatsApp.' }; }
   const lang = ['EN', 'BM', 'CN'].includes(d.lang) ? d.lang : 'EN';
   rec.demo = { template: tpl, lang, name, area: String(d.area || '').slice(0, 40), address: '', phone: '', logo: '', mapsUrl: rec.mapsUrl || '',
-    wa: settings.demoWa || '60146551155', slug: demoSlug(name), created: today, updated: today, by: 'ai', sendAt: Date.now() + demoDelay(settings) };
+    wa: settings.demoWa || '601137500551', slug: demoSlug(name), created: today, updated: today, by: 'ai', sendAt: Date.now() + demoDelay(settings) };
   await putRec(env, coll, String(rec.id), rec);
   return { url: demoUrl(settings, rec.demo.slug), fresh: true, sendAt: rec.demo.sendAt, coll, id: String(rec.id) };
 }
