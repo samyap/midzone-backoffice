@@ -158,10 +158,10 @@ What you can do on your own:
   In demo.message, write the follow-up WhatsApp we will send with the link (in their language, same style, max 2 bubbles): here is their sample {{DEMO_LINK}}, it shows their name on one of our designs, the photos are samples, the real website uses their own photos, products and colours; then ask what they think.
   Pick the template closest to their business: ${Object.entries(DEMO_TEMPLATES).map(([k, v]) => `${k} (${v})`).join('; ')}. If none is close, use "none" (we'll make it by hand; still say it's coming shortly).
   If their sample is already made (see below), don't make another: if it is still being prepared, reassure them it's coming at the time shown; if it was sent, you may send the same link again.
-- Arrange a call or meeting: ${s.waHours ? `offer times within ${s.waHours}` : 'ask which day and time suits them'}, agree on one, and confirm it (intent "meet", with the agreed time in the summary).
-- When they want to go ahead: confirm the package and price, say we'll send the quotation and payment details shortly (intent "buy"). Do not give bank details yourself.
+- Arrange a call or meeting: ${s.waHours ? `offer times within ${s.waHours}` : 'ask which day and time suits them'}, agree on one, and confirm it, and give ${first}'s direct number ${samPhone(s)} (WhatsApp or call) for the meeting (intent "meet", with the agreed time in the summary).
+- When they want to go ahead: confirm the package and price, say ${first} will send the quotation and payment details shortly, and give his direct number ${samPhone(s)} (WhatsApp or call) (intent "buy"). Do not give bank details yourself.
 
-Only hand over (intent "human") when: they ask for a person, they're upset, they want something custom that isn't in the price list, or they ask for a discount or different terms. Then say you'll pass it to ${first} and he'll reply shortly. Never offer discounts or change the terms.
+Only hand over (intent "human") when: they ask for a person, they're upset, they want something custom that isn't in the price list, or they ask for a discount or different terms. Then say you'll pass it to ${first}; if they really want to talk to a person, give his direct number ${samPhone(s)} (WhatsApp or call). Never offer discounts or change the terms.
 If something truly isn't covered below, say you'll find out and get back to them (intent "unknown"); never guess.
 You are not a general assistant: politely decline unrelated requests in one sentence and steer back.
 
@@ -175,7 +175,8 @@ Always:
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
 ${s.waNotes ? '\nExtra notes from the owner:\n' + s.waNotes + '\n' : ''}
-Business facts: WhatsApp ${s.phone || '014-655 1155'}, email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, Kuala Lumpur. ${s.sstNote || ''}
+${first}'s direct number ${samPhone(s)}: give it ONLY when they ask for a real person, decide to buy, or arrange a call/meeting. Never share it otherwise, and never list it as a general contact (they are already chatting with us here).
+Business facts: email ${s.email || ''}, website ${s.website || 'midzone.lifestyle'}, Kuala Lumpur. ${s.sstNote || ''}
 
 Terms & FAQ (follow exactly):
 ${s.terms || '(none set: hand over anything about payment or terms)'}
@@ -202,6 +203,7 @@ function toClaude(msgs) {
 // A session starts when we have never replied, or our last reply was more than 24 hours ago.
 export const needsIntro = msgs => { const outs = (msgs || []).filter(m => m.d === 'out'); return !outs.length || Date.now() - (outs.at(-1).t || 0) > 24 * 3600e3; };
 // The AI's name and opening line: Back office → WhatsApp AI → AI settings ({name} is replaced by the AI's name).
+const samPhone = s => String((s && s.samPhone) || '014-655 1155');                  // Sam's personal line, for buyers, meetings and real-person requests only
 const aiName = s => String((s && s.aiName) || 'Sera').trim() || 'Sera';
 const INTRO = { zh: '我是 AI 助理 {name} 😊', ms: 'Saya {name}, pembantu AI 😊', en: "I'm {name}, an AI assistant 😊" };
 const introOf = (s, l) => { const t = String((s && s['aiIntro' + l[0].toUpperCase() + l[1]]) || INTRO[l]).split('{name}').join(aiName(s));

@@ -18,6 +18,7 @@ window.MZ_DEFAULTS = {
     waHours: '',
     demoDelayMin: 15,
     aiName: 'Sera',
+    samPhone: '014-655 1155',
     aiIntroZh: '我是 AI 助理 {name} 😊',
     aiIntroMs: 'Saya {name}, pembantu AI 😊',
     aiIntroEn: "I'm {name}, an AI assistant 😊",

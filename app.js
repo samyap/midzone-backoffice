@@ -908,11 +908,16 @@ const SYNC = { ver: 0, shadow: {}, timer: null, busy: false, again: false, state
 const COLL_KEYS = { services: 'code', clients: 'id', quotes: 'no', invoices: 'no', receipts: 'no', prospects: 'id', demoviews: 'slug', wachats: 'wa', wausage: 'day' };
 // Written only by the server (WhatsApp webhook): this browser reads them but never uploads them.
 const READ_ONLY = new Set(['wachats', 'wausage']);
-const noU = o => JSON.stringify({ ...o, _u: undefined });
+// Compare records by content, not by key order: the settings record is rebuilt as {...defaults, ...server}, so its keys
+// come back in a different order, and an order-sensitive compare made the page upload and redraw every 10 seconds.
+const canon = v => Array.isArray(v) ? v.map(canon) : v && typeof v === 'object' ? Object.keys(v).sort().reduce((o, k) => (o[k] = canon(v[k]), o), {}) : v;
+const noU = o => JSON.stringify(canon({ ...o, _u: undefined }));
 function syncLoad() {
-  try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started; } } catch (e) {}
+  try { const s = JSON.parse(localStorage.getItem('mzbo:sync') || 'null'); if (s) { SYNC.ver = s.ver || 0; SYNC.shadow = s.shadow || {}; SYNC.started = !!s.started;
+    if (s.canon !== 1) Object.keys(SYNC.shadow).forEach(k => { try { SYNC.shadow[k] = JSON.stringify(canon(JSON.parse(SYNC.shadow[k]))); } catch (e) {} });   // old shadows: same order rule
+  } } catch (e) {}
 }
-function syncStore() { try { localStorage.setItem('mzbo:sync', JSON.stringify({ ver: SYNC.ver, shadow: SYNC.shadow, started: SYNC.started })); } catch (e) {} }
+function syncStore() { try { localStorage.setItem('mzbo:sync', JSON.stringify({ ver: SYNC.ver, shadow: SYNC.shadow, started: SYNC.started, canon: 1 })); } catch (e) {} }
 function collect() {
   const out = { 'settings/main': { coll: 'settings', id: 'main', rec: db.settings } };
   Object.entries(COLL_KEYS).forEach(([coll, key]) => (db[coll] || []).forEach(r => { if (r && r[key]) out[`${coll}/${r[key]}`] = { coll, id: String(r[key]), rec: r }; }));
@@ -1060,6 +1065,7 @@ routes.whatsapp = (a, b) => {
     ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
     ${field('Send the free sample website link after (minutes)', 'demoDelayMin', s.demoDelayMin ?? 15, 'number')}
     ${field("AI's name", 'aiName', s.aiName || 'Sera')}
+    ${field("Sam's direct number (the AI gives it only to buyers, meetings and people who ask for a real person)", 'samPhone', s.samPhone || '014-655 1155')}
     ${field('Opening line, Chinese (said at the start of each chat; {name} = the AI\'s name; must say it is an AI)', 'aiIntroZh', s.aiIntroZh || '我是 AI 助理 {name} 😊', 'text', 'full')}
     ${field('Opening line, Malay', 'aiIntroMs', s.aiIntroMs || 'Saya {name}, pembantu AI 😊', 'text', 'full')}
     ${field('Opening line, English', 'aiIntroEn', s.aiIntroEn || "I'm {name}, an AI assistant 😊", 'text', 'full')}
@@ -1070,7 +1076,8 @@ routes.whatsapp = (a, b) => {
   $('#aiOn').onchange = e => { db.settings.waAi = e.target.checked; save(); toast(e.target.checked ? 'AI replies on' : 'AI replies off: new messages wait for you'); };
   $('#aiSet').onsubmit = e => { e.preventDefault(); const f = formData(e.target); Object.assign(db.settings, f); db.settings.demoDelayMin = f.demoDelayMin === '' ? 15 : Math.max(0, +f.demoDelayMin || 0); save(); toast('Saved'); };
   // connection check
-  waApi({ action: 'check' }).then(j => {
+  const checkP = WA_CHECK.at > Date.now() - 120000 ? Promise.resolve(WA_CHECK.j) : waApi({ action: 'check' }).then(j => (WA_CHECK.j = j, WA_CHECK.at = Date.now(), j));   // re-check Meta at most every 2 minutes
+  checkP.then(j => {
     const sec = j.secrets || {}, miss = Object.keys(sec).filter(k => !sec[k]), sd = j.sender || {};
     $('#setup').innerHTML = `<h2>Connection</h2>
       <p>${sd.ok ? `✅ Sending from <b>${esc(sd.number)}</b> (${esc(sd.name || '')})` : sd.protected ? `⛔ <b>${esc(sd.number)}</b> is a protected number. Nothing is sent from it.` : `⚪ Not connected yet${sd.reason ? `: <span class="small">${esc(sd.reason)}</span>` : ''}`}</p>
@@ -1081,7 +1088,7 @@ routes.whatsapp = (a, b) => {
       <form id="helloF" style="display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin:8px 0"><span class="small">Start a test chat: send Meta's "hello_world" message to</span><input name="to" value="${esc(S().waNotify || '')}" placeholder="your own phone, e.g. 011-5977 4868" style="max-width:220px"><button class="btn s p">Send hello</button></form>
       <p class="small">${j.lastWebhook ? `Last call from Meta: ${fmtT(j.lastWebhook.at)} · signature ${j.lastWebhook.sigOk ? '✅ OK' : '❌ wrong (check WA_APP_SECRET)'} · ${esc((j.lastWebhook.fields || []).join(', ') || 'no fields')} · ${j.lastWebhook.ours ? 'for the test number ✅' : 'for another number id: ' + esc((j.lastWebhook.phoneIds || []).join(', ') || '–')}` : '⚪ Meta has not called the webhook yet.'}</p>`;
     const showSub = r => $('#subInfo').innerHTML = r.apps && r.apps.length ? `Incoming messages: ✅ WhatsApp account ${esc(r.waba)} sends to ${esc(r.apps.join(', '))}` : `Incoming messages: ⚠ not connected yet (account ${esc(r.waba || '?')})`;
-    waApi({ action: 'subs' }).then(showSub).catch(err => $('#subInfo').textContent = 'Incoming messages: ' + err.message);
+    (WA_CHECK.subAt > Date.now() - 120000 ? Promise.resolve(WA_CHECK.sub) : waApi({ action: 'subs' }).then(r => (WA_CHECK.sub = r, WA_CHECK.subAt = Date.now(), r))).then(showSub).catch(err => $('#subInfo').textContent = 'Incoming messages: ' + err.message);
     $('#subBtn').onclick = async () => { try { showSub(await waApi({ action: 'subscribe', waba: $('#wabaId').value.trim() })); toast('Connected'); } catch (err) { alert(err.message); } };
     $('#regF').onsubmit = async e => { e.preventDefault(); const pin = e.target.pin.value.trim();
       if (!/^\d{6}$/.test(pin)) return alert('Enter 6 digits.');
@@ -1131,6 +1138,7 @@ routes.whatsapp = (a, b) => {
 
 // Usage & cost: counted by the server for every AI reply and WhatsApp message (collection wausage, one row per Malaysia day).
 // Claude price per million tokens and the USD→RM rate are editable here (defaults: Haiku 5.5 list price, Dec 2026).
+const WA_CHECK = { at: 0, j: null };                                       // last connection check
 const WA_TRY = { hist: [], rows: null, info: '', running: false, draw() {} };   // test results survive page refreshes
 function waUsage() {
   const s = S(), pin = +s.aiPriceIn || 0.10, pout = +s.aiPriceOut || 0.50, fx = +s.usdRm || 4.2;
