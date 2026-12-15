@@ -103,6 +103,14 @@ function upgradeAiStyle6() {                                                 // 
   t = /^13\. .*$/m.test(t) ? t.replace(/^13\. .*$/m, () => NEW) : t + '\n' + NEW;
   db.settings.waStyle = t; db.settings.aiStyleVer = 6; return true;
 }
+function upgradeAiIntro3() {                                                 // opening line says what we do + RM499 promo; sample link after 5 min; no "free sample"
+  if ((db.settings.aiNameVer || 0) >= 3) return false;
+  const N = {"zh": "你好，我是 AI 助理 {name} 😊 我们做网站、电商管理和 AI 自动化。现在优惠：Premium 网站 RM499（原价 RM1,499）。", "ms": "Hai, saya {name}, pembantu AI 😊 Kami buat website, pengurusan e-dagang dan automasi AI. Promo sekarang: Premium Website RM499 (harga asal RM1,499).", "en": "Hi, I'm {name}, an AI assistant 😊 We do websites, e-commerce management and AI automation. Current promo: Premium Website RM499 (normal price RM1,499)."}, R = [["and offer the free sample website so they can see it first", "and offer to make a sample website for their reference so they can see it first"], ["9. Greetings like \"hi\" or \"hello\": greet back warmly and ask what kind of business they have. Do not send prices yet.", "9. Greetings like \"hi\" or \"hello\": the opening line already says what we do and the RM499 promo, so just ask what kind of business they have. Don't list other prices yet."], ["I can show you a free sample first 😊", "I can make a sample website for your reference 😊"], ["要不要我先帮你做个免费样板网站看看效果？", "要不要我先帮你做个样板网站给你参考？"], ["Free sample website: we can prepare a free sample website using the business's name so they can see how it looks before deciding. No obligation.", "Sample website: we can prepare a sample website using the business's name, for their reference, so they can see how it looks before deciding. No obligation. Call it a sample for their reference; don't call it a free website."]];
+  Object.keys(N).forEach(k => { db.settings['aiIntro' + k[0].toUpperCase() + k[1]] = N[k]; });
+  if (+db.settings.demoDelayMin === 15 || db.settings.demoDelayMin == null) db.settings.demoDelayMin = 5;
+  ['waStyle', 'terms'].forEach(f => { let t = String(db.settings[f] || ''); R.forEach(([a, b]) => { t = t.split(a).join(b); }); db.settings[f] = t; });
+  db.settings.aiNameVer = 3; return true;
+}
 function upgradeAiIntro2() {                                                 // shorter opening line, no company name
   if ((db.settings.aiNameVer || 0) >= 2) return false;
   const O = {"zh": "我是 {name}，Midzone 的 AI 助理 😊", "ms": "Saya {name}, pembantu AI Midzone 😊", "en": "I'm {name}, Midzone's AI assistant 😊"}, N = {"zh": "我是 AI 助理 {name} 😊", "ms": "Saya {name}, pembantu AI 😊", "en": "I'm {name}, an AI assistant 😊"};
@@ -1085,7 +1093,7 @@ routes.whatsapp = (a, b) => {
   <form class="card" id="aiSet"><h2>AI settings</h2><div class="form">
     ${field('Alert me on WhatsApp at (your own number)', 'waNotify', s.waNotify || '')}
     ${field('When you are free for calls / meetings (the AI offers these times)', 'waHours', s.waHours || '', 'text', 'full')}
-    ${field('Send the free sample website link after (minutes)', 'demoDelayMin', s.demoDelayMin ?? 15, 'number')}
+    ${field('Send the sample website link after (minutes)', 'demoDelayMin', s.demoDelayMin ?? 15, 'number')}
     ${field("AI's name", 'aiName', s.aiName || 'Sera')}
     ${field("Sam's direct number (the AI gives it only to buyers, meetings and people who ask for a real person)", 'samPhone', s.samPhone || '014-655 1155')}
     ${field('Opening line, Chinese (said at the start of each chat; {name} = the AI\'s name; must say it is an AI)', 'aiIntroZh', s.aiIntroZh || '我是 AI 助理 {name} 😊', 'text', 'full')}
@@ -1214,5 +1222,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5() | upgradeAiStyle6()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5() | upgradeAiStyle6() | upgradeAiIntro3()) save(); else localSave(); render(); startSync();
 })();
