@@ -96,20 +96,20 @@ window.MZ_PLAYBOOK = {
     ['8. Review request (Day 7)', 'Hi {name}, thank you for working with us! If you\'re happy with the result, an honest Google review would help a small business like ours a lot 🙏 [review link]'],
   ],
   openers: {
-    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras. I found you on Google Maps and noticed {hook}. We build simple mobile websites for small businesses, ready in 5 days from RM499, that send customers straight to your WhatsApp. Can I send you 2 examples? If not interested, just reply STOP and I won't message again 🙏",
-    BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras. Saya jumpa kedai anda di Google Maps dan perasan {hookBM}. Kami bina laman web mudah untuk perniagaan kecil, siap dalam 5 hari dari RM499, terus ke WhatsApp anda. Boleh saya hantar 2 contoh? Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
-    CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam。我在 Google 地图上看到您的店，发现{hookCN}。我们为小商家做简单的手机网站，5天完成，RM499起，客户可直接 WhatsApp 联系您。可以发2个例子给您看看吗？如果没兴趣，回复 STOP 我就不会再打扰 🙏",
+    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle, a small web studio in Cheras 😊\n\nI came across your shop on Google Maps and {hook}. I help local shops set up a simple website where customers can WhatsApp you in one tap (from RM499, ready in about 5 days).\n\nCan I send you a sample for your reference? If it's not for you, just reply STOP and I won't message again 🙏",
+    BM: "Hi, ini {business} ke? Saya Sam dari Midzone Lifestyle, studio web kecil di Cheras 😊\n\nSaya jumpa kedai anda di Google Maps dan {hookBM}. Saya bantu kedai tempatan buat laman web ringkas, pelanggan boleh terus WhatsApp anda dengan satu tekan (dari RM499, siap dalam lebih kurang 5 hari).\n\nBoleh saya hantar satu contoh untuk rujukan? Kalau tak berminat, balas STOP saja dan saya tak akan mesej lagi 🙏",
+    CN: "您好，请问是 {business} 吗？我是 Sam，在 Cheras 做网站的小工作室 Midzone Lifestyle 😊\n\n我在 Google 地图上看到您的店，{hookCN}。我帮本地商家做简单的手机网站，顾客按一下就能 WhatsApp 您（RM499 起，大约 5 天完成）。\n\n方便发一个样板给您参考吗？如果没兴趣，回复 STOP 就好，我不会再打扰 🙏",
   },
   // First message with the demo website link (🤖 Demo). {rating} is filled only for good Google ratings.
   demoOpeners: {
-    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras 😊 I found your shop on Google Maps{rating} and made a free sample website for you, no strings attached:\n{link}\n\nHave a look on your phone. If you like it, I can turn it into your real website (from {offer}, ready in 5 days, orders go straight to your WhatsApp). If not interested, just reply STOP and I won't message again 🙏",
-    BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras 😊 Saya jumpa kedai anda di Google Maps{rating} dan saya buatkan contoh laman web percuma untuk anda, tiada sebarang ikatan:\n{link}\n\nCuba tengok di telefon. Kalau suka, saya boleh jadikan ia laman web sebenar anda (dari {offer}, siap dalam 5 hari, order terus ke WhatsApp anda). Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
-    CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam 😊 我在 Google 地图上看到您的店{rating}，免费帮您做了一个网站样本，没有任何附加条件：\n{link}\n\n可以用手机看看。如果喜欢，我可以帮您做成正式网站（{offer} 起，5 天完成，顾客直接 WhatsApp 您下单）。如果没兴趣，回复 STOP 我就不会再打扰 🙏",
+    EN: "Hi, is this {business}? I'm Sam from Midzone Lifestyle in Cheras 😊 I found your shop on Google Maps{rating} and made a sample website for your shop, for your reference:\n{link}\n\nHave a look on your phone. If you like it, I can turn it into your real website (from {offer}, ready in 5 days, orders go straight to your WhatsApp). If not interested, just reply STOP and I won't message again 🙏",
+    BM: "Hi, ini {business}? Saya Sam dari Midzone Lifestyle, Cheras 😊 Saya jumpa kedai anda di Google Maps{rating} dan saya buatkan contoh laman web untuk kedai anda, sebagai rujukan:\n{link}\n\nCuba tengok di telefon. Kalau suka, saya boleh jadikan ia laman web sebenar anda (dari {offer}, siap dalam 5 hari, order terus ke WhatsApp anda). Jika tidak berminat, balas STOP dan saya tidak akan mesej lagi 🙏",
+    CN: "您好，请问是 {business} 吗？我是 Cheras 的 Midzone Lifestyle 的 Sam 😊 我在 Google 地图上看到您的店{rating}，帮您做了一个网站样板，给您参考：\n{link}\n\n可以用手机看看。如果喜欢，我可以帮您做成正式网站（{offer} 起，5 天完成，顾客直接 WhatsApp 您下单）。如果没兴趣，回复 STOP 我就不会再打扰 🙏",
   },
   hooks: {
-    none: ['you don\'t have a website yet', 'anda belum ada laman web', '您还没有网站'],
-    social: ['your website link goes to a social media page', 'pautan laman web anda hanya ke media sosial', '您的网站链接只是社交媒体页面'],
-    reviews: ['you could get more customers from Google', 'anda boleh dapat lebih ramai pelanggan dari Google', '您可以从 Google 获得更多顾客'],
+    none: ['couldn\'t find a website for it', 'tak jumpa laman web untuk kedai anda', '但没找到您的网站'],
+    social: ['saw that your website link goes to a social media page', 'nampak pautan laman web anda pergi ke media sosial', '看到您的网站链接是社交媒体页面'],
+    reviews: ['saw customers are already finding you there', 'nampak pelanggan memang dah cari anda di situ', '看到已经有顾客在那里找您'],
   },
   objections: [
     ['"Too expensive."', 'Which part matters most? We can start with the RM499 page now and add pages later. Agencies charge RM3,000+ for similar work.'],
