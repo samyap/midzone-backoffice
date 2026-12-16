@@ -111,6 +111,10 @@ function upgradeAiIntro3() {                                                 // 
   ['waStyle', 'terms'].forEach(f => { let t = String(db.settings[f] || ''); R.forEach(([a, b]) => { t = t.split(a).join(b); }); db.settings[f] = t; });
   db.settings.aiNameVer = 3; return true;
 }
+function upgradeOpenerLang() {                                              // first message in English + Chinese by default
+  if (db.settings.openerVer >= 1) return false;
+  db.settings.openerLang = 'ENCN'; db.settings.openerVer = 1; return true;
+}
 function upgradeAiStyle7() {                                                 // high-EQ sales rules 14-19 + two objection examples
   if ((db.settings.aiStyleVer || 0) >= 7) return false;
   const ADD = "\n14. Feelings first: when they hesitate, doubt or complain, first show in a few words that you understand (\"明白，做网站是一个认真的决定\", \"Faham boss, memang kena fikir dulu\"). Never argue or correct them (no \"其实不是\", \"you misunderstood\", \"tapi sebenarnya\"), and don't over-apologise.\n15. Find the real worry behind \"think first\" or \"later\": usually results, budget, or someone else decides. Ask ONE gentle question that offers those as choices, then deal with the one they pick.\n16. Value, not a defence of the price: tie the price to their result in their business (customers find them on Google and WhatsApp them straight away; one or two new customers can cover it). Never promise sales, rankings or results.\n17. Smallest next step: offer the easiest yes for where they are (sample website → short call or meeting → quotation). For times, give two choices (\"Tuesday afternoon or Thursday morning?\").\n18. Cheaper elsewhere: never criticise anyone. Agree cheaper options exist, ask what theirs includes, and name what ours includes that matters (hosting covered, 2 rounds of changes, Google Business Profile, WhatsApp button, local support).\n19. Honest and grounded: no fake urgency or scarcity, no made-up reviews or numbers, no flattery or words like 亲 / 宝子. Talk like a helpful peer, not a salesperson.", EX = "\nCustomer: 太贵了\nReply: 明白，预算确实要顾好。RM499 已经包设计、文案和 hosting，客人在 Google 找到你、直接 WhatsApp 你下单。[new bubble] 你主要担心的是价钱本身，还是不确定做了有没有效果？\nCustomer: Kedai lain buat RM300 je\nReply: Betul, ada yang lebih murah. Boleh saya tahu yang RM300 tu dah termasuk hosting, domain dan Google Business Profile? [new bubble] Kami punya RM499 dah siap semua tu, dengan 2 kali pembetulan. Nak saya buat sample untuk rujukan dulu?";
@@ -714,7 +718,7 @@ function scorePlace(p) {
 const scorePill = n => pill([String(n), n >= 80 ? 'green' : n >= 60 ? 'blue' : '']);
 function openerFor(p, lang) {
   const P = window.MZ_PLAYBOOK, k = siteKind(p.website), h = P.hooks[k === 'site' ? 'reviews' : k];
-  const idx = { EN: 0, BM: 1, CN: 2 }[lang] ?? 0;
+  const idx = { EN: 0, ENCN: 0, BM: 1, CN: 2 }[lang] ?? 0;
   return fill(P.openers[lang] || P.openers.EN, { business: p.name, hook: h[0], hookBM: h[1], hookCN: h[2] }).replace(/\{hook\w*\}/g, h[idx]);
 }
 const waFor = (p, lang) => isMobile(p.phone) ? waLink(p.phone, openerFor(p, lang)) : '';
@@ -733,12 +737,12 @@ routes.prospects = () => {
   const view = parts[2] || 'search';
   if (view === 'saved') return savedProspects();
   const type = parts[3] || '', area = parts[4] || '';
-  const lang = S().openerLang || 'EN';
+  const lang = S().openerLang || 'ENCN';
   $('#main').innerHTML = `<div class="bar"><h1>Find Customers</h1><a class="btn" id="savedLink" href="#/prospects/saved">📋 Saved prospects (${db.prospects.filter(p => !['Converted', 'Not interested', 'Do not contact'].includes(p.status)).length})</a></div>
   <form class="card" id="sf"><div class="form">
     <div><label>Business type</label><input name="type" list="dl-types2" value="${esc(type)}" placeholder="e.g. bakery"></div>
     <div><label>Area</label><input name="area" list="dl-areas2" value="${esc(area)}" placeholder="e.g. Cheras"></div>
-    <div><label>Message language</label><select name="lang">${opts([['EN', 'English'], ['BM', 'Bahasa Melayu'], ['CN', '中文']], lang)}</select></div>
+    <div><label>Message language</label><select name="lang">${opts([['ENCN', 'English + 中文'], ['EN', 'English'], ['BM', 'Bahasa Melayu'], ['CN', '中文']], lang)}</select></div>
     <div style="display:flex;align-items:flex-end;gap:8px"><button class="btn p">🔎 Search Google Maps</button></div>
   </div>
   <datalist id="dl-types2">${MZ_LISTS.businessTypes.map(t => `<option value="${esc(t)}">`).join('')}</datalist><datalist id="dl-areas2">${MZ_LISTS.areas.map(t => `<option value="${esc(t)}">`).join('')}</datalist>
@@ -796,7 +800,7 @@ function saveProspect(p, quiet) {
 }
 
 function savedProspects() {
-  const lang = S().openerLang || 'EN';
+  const lang = S().openerLang || 'ENCN';
   $('#main').innerHTML = `<div class="bar"><h1>Saved prospects</h1><select id="fs" style="max-width:190px"><option value="open">Open (to work on)</option><option value="">All</option>${opts(MZ_LISTS.prospectStatus)}</select><a class="btn p" href="#/prospects">🔎 Find more</a></div>
   <p class="small muted">Highest score first. 🤖 Demo makes a sample website for the business and writes the first message with the link: you copy it and send from your WhatsApp Business. 💬 opens WhatsApp with the plain opener. Anyone who says no → "Do not contact".</p><div id="hot"></div><div class="tw"><table class="t" id="tbl"></table></div>`;
   const draw = () => {
@@ -1230,5 +1234,5 @@ function waChat(wa) {
 }
 
 // ---------------- Start ----------------
-syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5() | upgradeAiStyle6() | upgradeAiIntro3() | upgradeAiStyle7()) save(); else localSave(); render(); startSync();
+syncLoad(); load(); if (upgradeServices() | upgradeTerms() | upgradePriceList3() | upgradePriceList3b() | upgradePriceList3c() | upgradePriceList3d() | upgradeAiStyle() | upgradeAiStyle2() | upgradeAiStyle3() | upgradeAiStyle4() | upgradeHostingWords() | upgradeDemoNumber() | upgradeAiName() | upgradeAiIntro2() | upgradeAiStyle5() | upgradeAiStyle6() | upgradeAiIntro3() | upgradeAiStyle7() | upgradeOpenerLang()) save(); else localSave(); render(); startSync();
 })();
