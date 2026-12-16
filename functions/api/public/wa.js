@@ -255,7 +255,7 @@ ${price || '(not loaded: hand over price questions)'}
 ${quote ? `\nQuotation already sent to this customer: ${quote.no} (${(quote.items || []).map(l => l.code + (l.qty > 1 ? ' x' + l.qty : '')).join(', ')}), link ${quoteUrl(s, quote.key)}, status ${quote.status}. Send the same link again if they ask; make a new one only if the packages change.` : ''}${who ? `\nThis customer is in our records: ${who.name || ''}${who.category || who.industry ? ' (' + (who.category || who.industry) + ')' : ''}${who.address ? ', ' + who.address : ''}.${demo ? ` Their sample website: ${demo}` : ''}` : ''}
 
 Answer with ONLY a JSON object, no other text:
-{"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null, "choices": []}
+{"reply": "<message to send>", "choices": [], "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null}
 Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.
 Only when they have decided to go ahead and you know their business name, set "quote" to {"name": "<business name>", "contact": "<the person's name, or empty>", "items": [{"code": "<price list code>", "qty": 1}], "project": "<short title, e.g. Premium website for Wai Fong Butik>"} and put {{QUOTE_LINK}} in your reply where the link goes.
 "choices": when your reply ends with a question that has a few clear answers, list them (2-6, short, in the customer's language; 2-3 choices of max 20 characters each become tap buttons, more become lettered lines A, B, C that they can answer with one letter). Don't write the options or letters in "reply" yourself; end the reply with the question. Leave it [] when the question is open (like their business name). If your reply mentions options or time slots, "choices" must hold them.`;
@@ -316,7 +316,12 @@ export async function askAI(env, wa, msgs, attempt = 0) {
   out.intent = String(out.intent || 'none');
   if (!out.demo || typeof out.demo !== 'object') out.demo = null;
   if (!out.quote || typeof out.quote !== 'object' || !Array.isArray(out.quote.items)) out.quote = null;
-  out.choices = cleanChoices(out.choices); if (out.choices.length < 2) out.choices = [];
+  out.choices = cleanChoices(out.choices);
+  { // the AI sometimes writes "A - ..." lines itself: take them out of the text and use them as the choices
+    const re = /^\s*\(?([A-F])\s*[\):.\-–]\s*(.+)$/, lines = out.reply.split('\n'), opt = lines.filter(l => re.test(l));
+    if (opt.length >= 2) { if (out.choices.length < 2) out.choices = opt.map(l => re.exec(l)[2].trim()).slice(0, 6); out.reply = lines.filter(l => !re.test(l)).join('\n').replace(/\n{3,}/g, '\n\n').trim(); }
+  }
+  if (out.choices.length < 2) out.choices = [];
   return out;
 }
 
