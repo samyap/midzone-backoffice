@@ -1167,7 +1167,7 @@ routes.whatsapp = (a, b) => {
     e.preventDefault(); const t = e.target.t.value.trim(); if (!t) return; e.target.t.value = '';
     const before = hist.map(({ d, text }) => ({ d, text })); hist.push({ d: 'in', text: t }); drawTry();
     try { const r = await waApi({ action: 'try', text: t, history: before });
-      hist.push({ d: 'out', text: r.reply || '(no reply)', meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` });
+      hist.push({ d: 'out', text: (r.reply || '(no reply)') + (r.choices && r.choices.length > 1 ? (r.choices.length <= 3 && r.choices.every(c => c.length <= 20) ? '\n' + r.choices.map(c => `[${c}]`).join(' ') : '\n\n' + r.choices.map((c, i) => `${'ABCDEF'[i]} - ${c}`).join('\n')) : ''), meta: `intent: ${r.intent}${r.demo ? ` · sample: ${r.demo.template} for ${r.demo.name}` : ''}${r.summary ? ' · ' + r.summary : ''}` });
       if (r.later) hist.push({ d: 'out', text: r.later.text, meta: `⏳ sent automatically ${r.later.min} minutes later (test link, nothing created)` });
       if (r.quotePreview) hist.push({ d: 'out', text: `🧾 Quotation for ${r.quotePreview.name}\n${r.quotePreview.items.join('\n')}\nTotal RM${rm(r.quotePreview.total)} · deposit RM${rm(r.quotePreview.deposit)}`, meta: 'test: the quotation it would make (nothing created; real link go.midzone.lifestyle/q/…)' }); }
     catch (err) { hist.push({ d: 'out', text: '⚠ ' + err.message }); }

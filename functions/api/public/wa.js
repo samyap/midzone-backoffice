@@ -89,6 +89,11 @@ export async function waCall(env, body) {
   else if (body.type) await addUsage(env, { sent: 1 }).catch(() => {});
   return j;
 }
+// Tap-to-answer: 2-3 choices become WhatsApp reply buttons (title max 20 characters); 4+ become lettered lines A, B, C...
+export const sendButtons = (env, to, body, choices) => waCall(env, { recipient_type: 'individual', to: msisdn(to), type: 'interactive',
+  interactive: { type: 'button', body: { text: String(body).slice(0, 1024) }, action: { buttons: choices.slice(0, 3).map((c, i) => ({ type: 'reply', reply: { id: 'c' + i, title: c.slice(0, 20) } })) } } });
+export const cleanChoices = c => (Array.isArray(c) ? c : []).map(x => String(x || '').replace(/\s+/g, ' ').trim()).filter(Boolean).slice(0, 6);
+export const lettered = (text, choices) => text + '\n\n' + choices.map((c, i) => `${'ABCDEF'[i]} - ${c}`).join('\n');
 export const sendText = (env, to, text) => waCall(env, { recipient_type: 'individual', to: msisdn(to), type: 'text', text: { preview_url: true, body: String(text).slice(0, 4000) } });
 
 // ---------- the AI (Claude): Midzone customer support & sales only ----------
@@ -233,6 +238,8 @@ ${s.waStyle || DEFAULT_STYLE}
 Always:
 - Your name is ${aiName(s)}. You are an AI assistant and never pretend to be a person.
 - ${introNeeded ? `THIS IS THE START OF THE CHAT: begin your reply with this opening line, in the customer's language, word for word (it already says what we do and the current RM499 promo; don't repeat the promo after it), as its own bubble; then a blank line, then the most important answer to what they asked or, for a plain greeting, ask what business they have. Opening lines: Chinese "${introOf(s, 'zh')}" / Malay "${introOf(s, 'ms')}" / English "${introOf(s, 'en')}".` : `You already introduced yourself as an AI assistant; don't repeat it unless asked.`}
+- Make answering easy: most customers don't like typing. Whenever you ask something with a few likely answers, give them as "choices" so they can just tap or reply with one letter. For a plain greeting, after the opening line ask which service they are looking for, with choices like Website / E-commerce / AI automation (in their language). To arrange a call or meeting, offer 3 concrete time slots as choices (e.g. "Thu 18 Dec, 3pm")${s.waHours ? ` within ${s.waHours}` : ''}, never in the past. If they answer with a letter or a button, it means that option from your last message.
+- Today is ${new Date(Date.now() + 8 * 3600e3).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' })} (Malaysia time).
 - If asked whether you are a bot or a person: say honestly you're ${aiName(s)}, ${s.brand || 'Midzone'}'s AI assistant, and ${first} can join any time.
 - If they say stop / not interested / don't message: say sorry for the trouble and confirm we won't message again.
 - In the examples, [new bubble] marks where the second WhatsApp bubble starts; in your JSON reply write a real blank line there.
@@ -248,9 +255,10 @@ ${price || '(not loaded: hand over price questions)'}
 ${quote ? `\nQuotation already sent to this customer: ${quote.no} (${(quote.items || []).map(l => l.code + (l.qty > 1 ? ' x' + l.qty : '')).join(', ')}), link ${quoteUrl(s, quote.key)}, status ${quote.status}. Send the same link again if they ask; make a new one only if the packages change.` : ''}${who ? `\nThis customer is in our records: ${who.name || ''}${who.category || who.industry ? ' (' + (who.category || who.industry) + ')' : ''}${who.address ? ', ' + who.address : ''}.${demo ? ` Their sample website: ${demo}` : ''}` : ''}
 
 Answer with ONLY a JSON object, no other text:
-{"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null}
+{"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null, "choices": []}
 Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.
-Only when they have decided to go ahead and you know their business name, set "quote" to {"name": "<business name>", "contact": "<the person's name, or empty>", "items": [{"code": "<price list code>", "qty": 1}], "project": "<short title, e.g. Premium website for Wai Fong Butik>"} and put {{QUOTE_LINK}} in your reply where the link goes.`;
+Only when they have decided to go ahead and you know their business name, set "quote" to {"name": "<business name>", "contact": "<the person's name, or empty>", "items": [{"code": "<price list code>", "qty": 1}], "project": "<short title, e.g. Premium website for Wai Fong Butik>"} and put {{QUOTE_LINK}} in your reply where the link goes.
+"choices": when your reply ends with a question that has a few clear answers, list them (2-6, short, in the customer's language; 2-3 choices of max 20 characters each become tap buttons, more become lettered lines A, B, C that they can answer with one letter). Don't write the options or letters in "reply" yourself; end the reply with the question. Leave it [] when the question is open (like their business name).`;
 }
 function toClaude(msgs) {
   const out = [];
@@ -307,6 +315,7 @@ export async function askAI(env, wa, msgs) {
   out.intent = String(out.intent || 'none');
   if (!out.demo || typeof out.demo !== 'object') out.demo = null;
   if (!out.quote || typeof out.quote !== 'object' || !Array.isArray(out.quote.items)) out.quote = null;
+  out.choices = cleanChoices(out.choices); if (out.choices.length < 2) out.choices = [];
   return out;
 }
 
@@ -397,10 +406,14 @@ export async function aiRespond(env, wa, readId, settings) {
   try {
     const parts = ai.reply.split(/\n\s*\n/).map(x => x.trim()).filter(Boolean);
     const bubbles = parts.length > 2 ? [parts[0], parts.slice(1).join('\n\n')] : parts;   // max 2 bubbles, nothing dropped
+    const ch = ai.choices || [], btn = ch.length >= 2 && ch.length <= 3 && ch.every(c => c.length <= 20);
     for (let i = 0; i < bubbles.length; i++) {
       if (i) await sleep(Math.min(4000, 1200 + bubbles[i].length * 20));
-      const sent = await sendText(env, wa, bubbles[i]);
-      chat.msgs.push({ id: sent.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text: bubbles[i] });
+      const last = i === bubbles.length - 1 && ch.length >= 2;
+      let sent = null, text = bubbles[i];
+      if (last && btn) { try { sent = await sendButtons(env, wa, text, ch); text += '\n' + ch.map(c => `[${c}]`).join(' '); } catch (e) { sent = null; } }
+      if (!sent) { if (last) text = lettered(bubbles[i], ch); sent = await sendText(env, wa, text); }
+      chat.msgs.push({ id: sent.messages?.[0]?.id, d: 'out', by: 'ai', t: Date.now(), text });
     }
     chat.error = '';
   } catch (e) { chat.error = 'Send: ' + e.message; }
