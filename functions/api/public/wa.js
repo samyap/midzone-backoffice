@@ -258,7 +258,7 @@ Answer with ONLY a JSON object, no other text:
 {"reply": "<message to send>", "intent": "none|question|interested|demo|buy|meet|human|unknown|stop|off_topic", "summary": "<one line in English for ${first}: who they are, what they want, any agreed time>", "demo": null, "quote": null, "choices": []}
 Only when you are making the sample website now, set "demo" to {"name": "<their business name as they wrote it>", "what": "<what they sell>", "area": "<area or empty>", "template": "<one template key or none>", "lang": "EN|BM|CN (the customer's language)", "message": "<the follow-up with {{DEMO_LINK}}>"}.
 Only when they have decided to go ahead and you know their business name, set "quote" to {"name": "<business name>", "contact": "<the person's name, or empty>", "items": [{"code": "<price list code>", "qty": 1}], "project": "<short title, e.g. Premium website for Wai Fong Butik>"} and put {{QUOTE_LINK}} in your reply where the link goes.
-"choices": when your reply ends with a question that has a few clear answers, list them (2-6, short, in the customer's language; 2-3 choices of max 20 characters each become tap buttons, more become lettered lines A, B, C that they can answer with one letter). Don't write the options or letters in "reply" yourself; end the reply with the question. Leave it [] when the question is open (like their business name).`;
+"choices": when your reply ends with a question that has a few clear answers, list them (2-6, short, in the customer's language; 2-3 choices of max 20 characters each become tap buttons, more become lettered lines A, B, C that they can answer with one letter). Don't write the options or letters in "reply" yourself; end the reply with the question. Leave it [] when the question is open (like their business name). If your reply mentions options or time slots, "choices" must hold them.`;
 }
 function toClaude(msgs) {
   const out = [];
@@ -281,7 +281,7 @@ const introOf = (s, l) => { const t = String((s && s['aiIntro' + l[0].toUpperCas
   return /\bAI\b/i.test(t) ? t : t + ' (AI)'; };                                       // the line must always say it is an AI
 const saysAI = t => /\bAI\b|人工智能|机器人|\bbot\b|pembantu AI|assistant/i.test(t);
 const langOf = t => /[\u4e00-\u9fff]/.test(t) ? 'zh' : /\b(saya|boleh|nak|berapa|tak|ke|kedai|untuk|dengan|apa)\b/i.test(t) ? 'ms' : 'en';
-export async function askAI(env, wa, msgs) {
+export async function askAI(env, wa, msgs, attempt = 0) {
   const introNeeded = needsIntro(msgs);
   if (!env.ANTHROPIC_API_KEY) throw new Error('ANTHROPIC_API_KEY not set');
   const ctx = await context(env, wa);
@@ -308,6 +308,7 @@ export async function askAI(env, wa, msgs) {
     .replace(/\\n/g, '\n').replace(/\s*\[new bubble\]\s*/gi, '\n\n')                  // literal "\n" or bubble markers become real line breaks
     .split(/\n\s*"?(?:summary|intent)"?\s*:/i)[0]                                     // never send our internal notes
     .replace(/["}\s]+$/, '').trim();
+  if (!out.reply && attempt < 1) return askAI(env, wa, msgs, attempt + 1);                // empty or unreadable answer: ask once more
   if (introNeeded && out.reply && !saysAI(out.reply.split('\n\n')[0])) {                  // the AI forgot: add the line ourselves
     const lastIn = [...(msgs || [])].reverse().find(m => m.d === 'in');
     out.reply = introOf(ctx.s, langOf(lastIn ? lastIn.text : '')) + '\n\n' + out.reply;
